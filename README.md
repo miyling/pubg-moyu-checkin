@@ -17,6 +17,37 @@
 
 ---
 
+## 界面预览
+
+<p align="center">
+  <img src="docs/screenshots/dashboard-dark.jpg" alt="摸鱼考勤深色主看板" width="100%" />
+</p>
+
+<table>
+  <tr>
+    <td width="50%">
+      <img src="docs/screenshots/dashboard-light.jpg" alt="浅色主题与多战队快捷切换器" width="100%" />
+      <p align="center"><sub><b>浅色主题（跟随系统）与多战队快捷切换</b></sub></p>
+    </td>
+    <td width="50%">
+      <img src="docs/screenshots/member-drawer.jpg" alt="成员活跃档案与全赛季战绩" width="100%" />
+      <p align="center"><sub><b>成员活跃档案 · 贡献构成、赛季战绩与 30 天热力日历</b></sub></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <img src="docs/screenshots/match-roster.jpg" alt="单局同队全员战绩明细" width="100%" />
+      <p align="center"><sub><b>近期对局展开 · 单局同队全员详细战绩与 MVP</b></sub></p>
+    </td>
+    <td width="50%">
+      <img src="docs/screenshots/admin-audit.jpg" alt="管理员操作审计日志与字段变更对比" width="100%" />
+      <p align="center"><sub><b>管理员操作日志 · 字段变更前后 Diff 与 CSV/JSON 导出</b></sub></p>
+    </td>
+  </tr>
+</table>
+
+---
+
 ## 为什么做这个项目？
 
 PUBG 官方开发者 API 有三个硬限制，让战队管理员很难直接查考勤：
