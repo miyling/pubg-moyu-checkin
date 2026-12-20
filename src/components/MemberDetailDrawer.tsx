@@ -23,6 +23,7 @@ import {
 } from '../lib/format';
 import { RecentMatchesSection } from './RecentMatchesSection';
 import { SeasonStatsSection } from './SeasonStatsSection';
+import { TacticalDatePicker } from './TacticalDatePicker';
 
 interface MemberDetailDrawerProps {
   accountId: string | null;
@@ -487,20 +488,20 @@ export function MemberDetailDrawer({
                         </Switch>
 
                         {isExempt && (
-                          <div className="grid grid-cols-1 gap-2 border-t border-white/[0.08] pt-3 sm:grid-cols-3">
+                          <div className="grid grid-cols-1 gap-2 border-t border-white/[0.08] pt-3 sm:grid-cols-5">
                             <Input
                               value={exemptReason}
                               onChange={(e) => setExemptReason(e.target.value)}
                               placeholder="内部备忘原因（仅管理可见）"
-                              className="sm:col-span-2"
+                              className="sm:col-span-3"
                               fullWidth
                             />
-                            <Input
-                              type="date"
-                              aria-label="保护截止日期"
+                            <TacticalDatePicker
+                              ariaLabel="保护截止日期"
                               value={exemptUntil}
-                              onChange={(e) => setExemptUntil(e.target.value)}
-                              fullWidth
+                              onChange={setExemptUntil}
+                              className="sm:col-span-2"
+                              placement="top end"
                             />
                           </div>
                         )}

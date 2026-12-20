@@ -12,6 +12,7 @@ import {
 import { Shield, ShieldCheck, SlidersHorizontal, Trash2 } from 'lucide-react';
 import type { MemberSummaryDTO } from '../../shared/types';
 import { api } from '../api/client';
+import { TacticalDatePicker } from './TacticalDatePicker';
 
 interface MemberAdminQuickActionsProps {
   clanKey?: string;
@@ -296,12 +297,11 @@ export function MemberAdminQuickActions({
                       placeholder="内部备忘原因（仅管理可见）"
                       fullWidth
                     />
-                    <Input
-                      type="date"
-                      aria-label="保护截止日期"
+                    <TacticalDatePicker
+                      ariaLabel="保护截止日期"
                       value={exemptUntil}
-                      onChange={(e) => setExemptUntil(e.target.value)}
-                      fullWidth
+                      onChange={setExemptUntil}
+                      placement="bottom end"
                     />
                   </div>
                 )}

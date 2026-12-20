@@ -1,12 +1,15 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Toast } from '@heroui/react';
+import { I18nProvider } from 'react-aria-components';
 import App from './App';
 import './index.css';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <Toast.Provider placement="top end" />
-    <App />
+    <I18nProvider locale="zh-CN">
+      <Toast.Provider placement="top end" />
+      <App />
+    </I18nProvider>
   </StrictMode>
 );
