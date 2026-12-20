@@ -16,6 +16,7 @@ import { MemberAdminQuickActions } from './MemberAdminQuickActions';
 export type SortKey = 'inactive_desc' | 'inactive_asc' | 'score_desc' | 'squad_desc' | 'matches_desc';
 
 interface MemberRosterProps {
+  clanKey?: string;
   config: ClanConfigDTO;
   members: MemberSummaryDTO[];
   isAdmin: boolean;
@@ -114,6 +115,7 @@ const SORT_OPTIONS: Array<{ id: SortKey; label: string }> = [
 ];
 
 export function MemberRoster({
+  clanKey,
   config,
   members,
   isAdmin,
@@ -369,7 +371,12 @@ export function MemberRoster({
                   </td>
                   {isAdmin && (
                     <td className="px-2 py-3 text-right" onClick={(e) => e.stopPropagation()}>
-                      <MemberAdminQuickActions member={m} onMutated={onMutated} variant="table" />
+                      <MemberAdminQuickActions
+                        clanKey={clanKey}
+                        member={m}
+                        onMutated={onMutated}
+                        variant="table"
+                      />
                     </td>
                   )}
                   <td className="px-3 py-3 text-slate-600">
@@ -452,7 +459,12 @@ export function MemberRoster({
                   className="border-t border-white/[0.06] pt-2.5"
                   onClick={(e) => e.stopPropagation()}
                 >
-                  <MemberAdminQuickActions member={m} onMutated={onMutated} variant="card" />
+                  <MemberAdminQuickActions
+                    clanKey={clanKey}
+                    member={m}
+                    onMutated={onMutated}
+                    variant="card"
+                  />
                 </div>
               )}
             </div>

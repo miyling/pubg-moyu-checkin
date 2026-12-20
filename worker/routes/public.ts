@@ -15,35 +15,18 @@ import type {
   SquadPairDTO,
 } from '../../shared/types';
 import type { WorkerEnv } from '../env';
+import { getApiState, listClansWithCounts, resolveClan } from '../lib/clans';
 import { getMapLabel, getRecentShanghaiDates } from '../lib/maps';
-import { getMemberSeasonStats } from '../lib/seasons';
 import {
   classifyActivityStatus,
   computeContributionScore,
   computeInactiveTiming,
 } from '../lib/scoring';
+import { getMemberSeasonStats } from '../lib/seasons';
 import type { AppVars } from './auth';
 
-interface ConfigRow {
-  clan_id: string;
-  clan_name: string;
-  clan_tag: string;
-  clan_level: number;
-  clan_member_count: number;
-  clan_synced_at: string | null;
-  shard: string;
-  active_days_threshold: number;
-  warning_days_threshold: number;
-  critical_days_threshold: number;
-  score_match_weight: number;
-  score_hour_weight: number;
-  score_squad_bonus: number;
-  rate_limit_limit: number;
-  rate_limit_remaining: number | null;
-  rate_limit_reset: number | null;
-}
-
 interface MemberDbRow {
+  managed_clan_id: number;
   account_id: string;
   current_name: string;
   previous_names: string;
@@ -97,16 +80,28 @@ function mapEventRow(row: EventDbRow): ClanEventDTO {
 
 export const publicRoutes = new Hono<{ Bindings: WorkerEnv; Variables: AppVars }>();
 
+publicRoutes.get('/clans', async (c) => {
+  const clans = await listClansWithCounts(c.env.DB);
+  return c.json({ clans });
+});
+
 publicRoutes.get('/dashboard', async (c) => {
   const db = c.env.DB;
   const isAdmin = c.get('isAdmin');
+  const clanParam = c.req.query('clan');
+  const clan = await resolveClan(db, clanParam);
+  if (!clan) {
+    return c.json({ error: '未找到指定战队' }, 404);
+  }
+
   const nowMs = Date.now();
   const cutoff14Iso = new Date(nowMs - 14 * 24 * 3600 * 1000).toISOString();
   const cutoff30Iso = new Date(nowMs - 30 * 24 * 3600 * 1000).toISOString();
   const dates14 = getRecentShanghaiDates(14, nowMs);
 
   const [
-    configRow,
+    clans,
+    apiState,
     pendingRow,
     lastRunRow,
     memberRowsRes,
@@ -115,69 +110,96 @@ publicRoutes.get('/dashboard', async (c) => {
     recentWinsRes,
     recentEventsRes,
   ] = await Promise.all([
-    db.prepare('SELECT * FROM clan_config WHERE id = 1').first<ConfigRow>(),
-    db.prepare(`SELECT COUNT(*) as cnt FROM matches WHERE status = 'pending' AND retry_count < 3`).first<{ cnt: number }>(),
-    db.prepare('SELECT finished_at FROM sync_runs ORDER BY id DESC LIMIT 1').first<{ finished_at: string }>(),
-    db.prepare('SELECT * FROM members ORDER BY current_name ASC').all<MemberDbRow>(),
+    listClansWithCounts(db),
+    getApiState(db),
     db
       .prepare(
-        `SELECT match_id, account_id, match_date, is_clan_squad, time_survived, won, roster_id
-         FROM member_matches
-         WHERE is_valid_activity = 1 AND match_created_at >= ?`
+        `SELECT COUNT(*) as cnt FROM matches
+         WHERE status = 'pending' AND retry_count < 3
+           AND (source_clan_id = ? OR source_clan_id IS NULL)`
       )
-      .bind(cutoff14Iso)
+      .bind(clan.id)
+      .first<{ cnt: number }>(),
+    db
+      .prepare(
+        `SELECT finished_at FROM sync_runs
+         WHERE managed_clan_id = ? OR managed_clan_id IS NULL
+         ORDER BY id DESC LIMIT 1`
+      )
+      .bind(clan.id)
+      .first<{ finished_at: string }>(),
+    db
+      .prepare('SELECT * FROM members WHERE managed_clan_id = ? ORDER BY current_name ASC')
+      .bind(clan.id)
+      .all<MemberDbRow>(),
+    db
+      .prepare(
+        `SELECT mm.match_id, mm.account_id, mm.match_date, mm.time_survived, mm.won, mm.roster_id
+         FROM member_matches mm
+         INNER JOIN members m
+           ON m.account_id = mm.account_id AND m.managed_clan_id = ?
+         WHERE mm.is_valid_activity = 1 AND mm.match_created_at >= ?`
+      )
+      .bind(clan.id, cutoff14Iso)
       .all<{
         match_id: string;
         account_id: string;
         match_date: string;
-        is_clan_squad: number;
         time_survived: number;
         won: number;
         roster_id: string;
       }>(),
     db
       .prepare(
-        `SELECT account_id, COUNT(*) as cnt
-         FROM member_matches
-         WHERE is_valid_activity = 1 AND match_created_at >= ?
-         GROUP BY account_id`
+        `SELECT mm.account_id, COUNT(*) as cnt
+         FROM member_matches mm
+         INNER JOIN members m
+           ON m.account_id = mm.account_id AND m.managed_clan_id = ?
+         WHERE mm.is_valid_activity = 1 AND mm.match_created_at >= ?
+         GROUP BY mm.account_id`
       )
-      .bind(cutoff30Iso)
+      .bind(clan.id, cutoff30Iso)
       .all<{ account_id: string; cnt: number }>(),
     db
       .prepare(
         `SELECT * FROM clan_events
-         WHERE event_type = 'chicken_dinner'
+         WHERE managed_clan_id = ? AND event_type = 'chicken_dinner'
          ORDER BY occurred_at DESC, id DESC
          LIMIT 8`
       )
+      .bind(clan.id)
       .all<EventDbRow>(),
     db
       .prepare(
         `SELECT * FROM clan_events
+         WHERE managed_clan_id = ?
          ORDER BY occurred_at DESC, id DESC
          LIMIT 50`
       )
+      .bind(clan.id)
       .all<EventDbRow>(),
   ]);
 
   const cfg: ClanConfigDTO = {
-    clanId: configRow?.clan_id ?? '',
-    clanName: configRow?.clan_name || '我的战队',
-    clanTag: configRow?.clan_tag || '',
-    clanLevel: configRow?.clan_level ?? 0,
-    clanMemberCount: configRow?.clan_member_count ?? 0,
-    clanSyncedAt: configRow?.clan_synced_at ?? null,
-    shard: configRow?.shard || c.env.DEFAULT_SHARD || 'steam',
-    activeDaysThreshold: configRow?.active_days_threshold ?? 3,
-    warningDaysThreshold: configRow?.warning_days_threshold ?? 10,
-    criticalDaysThreshold: configRow?.critical_days_threshold ?? 30,
-    scoreMatchWeight: configRow?.score_match_weight ?? 4,
-    scoreHourWeight: configRow?.score_hour_weight ?? 6,
-    scoreSquadBonus: configRow?.score_squad_bonus ?? 3,
-    rateLimitLimit: configRow?.rate_limit_limit ?? 10,
-    rateLimitRemaining: configRow?.rate_limit_remaining ?? null,
-    rateLimitReset: configRow?.rate_limit_reset ?? null,
+    id: clan.id,
+    slug: clan.slug,
+    isDefault: Boolean(clan.is_default),
+    clanId: clan.clan_id ?? '',
+    clanName: clan.clan_name || '我的战队',
+    clanTag: clan.clan_tag || '',
+    clanLevel: clan.clan_level ?? 0,
+    clanMemberCount: clan.clan_member_count ?? 0,
+    clanSyncedAt: clan.clan_synced_at ?? null,
+    shard: clan.shard || c.env.DEFAULT_SHARD || 'steam',
+    activeDaysThreshold: clan.active_days_threshold ?? 3,
+    warningDaysThreshold: clan.warning_days_threshold ?? 10,
+    criticalDaysThreshold: clan.critical_days_threshold ?? 30,
+    scoreMatchWeight: clan.score_match_weight ?? 4,
+    scoreHourWeight: clan.score_hour_weight ?? 6,
+    scoreSquadBonus: clan.score_squad_bonus ?? 3,
+    rateLimitLimit: apiState.rate_limit_limit ?? 10,
+    rateLimitRemaining: apiState.rate_limit_remaining ?? null,
+    rateLimitReset: apiState.rate_limit_reset ?? null,
     pendingMatchesCount: pendingRow?.cnt ?? 0,
     lastSyncAt: lastRunRow?.finished_at ?? null,
     apiConfigured: Boolean(c.env.PUBG_API_KEY),
@@ -188,7 +210,18 @@ publicRoutes.get('/dashboard', async (c) => {
   const mm14 = mm14Res.results ?? [];
   const count30ById = new Map((mm30CountRes.results ?? []).map((r) => [r.account_id, r.cnt]));
 
-  // Aggregate per-member 14d stats, daily trend, and clan squad pairs
+  // Pass 1: Build strict same-clan roster groups by (match_id + roster_id)
+  const rosterGroup = new Map<string, { accounts: Set<string>; won: boolean }>();
+  for (const row of mm14) {
+    if (!row.roster_id) continue;
+    const rKey = `${row.match_id}:${row.roster_id}`;
+    const grp = rosterGroup.get(rKey) ?? { accounts: new Set(), won: false };
+    grp.accounts.add(row.account_id);
+    if (row.won) grp.won = true;
+    rosterGroup.set(rKey, grp);
+  }
+
+  // Pass 2: Aggregate per-member 14d stats and daily trend with strict per-clan squad detection
   const stats14 = new Map<
     string,
     {
@@ -200,7 +233,6 @@ publicRoutes.get('/dashboard', async (c) => {
     }
   >();
 
-  // Daily trend aggregation (unique matches & unique players per day)
   const dayPlayers = new Map<string, Set<string>>();
   const dayMatches = new Map<string, Set<string>>();
   const daySquadMatches = new Map<string, Set<string>>();
@@ -208,17 +240,17 @@ publicRoutes.get('/dashboard', async (c) => {
   const uniqueSquadMatches14d = new Set<string>();
   const uniqueWinRosters14d = new Set<string>();
 
-  // Group clan participants by (match_id + roster_id) for squad pair leaderboard
-  const rosterGroup = new Map<string, { accounts: Set<string>; won: boolean }>();
-
   for (const row of mm14) {
+    const rKey = `${row.match_id}:${row.roster_id || row.account_id}`;
+    const isClanSquad = Boolean(row.roster_id && (rosterGroup.get(rKey)?.accounts.size ?? 0) >= 2);
+
     let st = stats14.get(row.account_id);
     if (!st) {
       st = { matches: 0, squad: 0, wins: 0, sec: 0, byDate: new Map() };
       stats14.set(row.account_id, st);
     }
     st.matches++;
-    if (row.is_clan_squad) {
+    if (isClanSquad) {
       st.squad++;
       uniqueSquadMatches14d.add(row.match_id);
     }
@@ -227,7 +259,7 @@ publicRoutes.get('/dashboard', async (c) => {
 
     const dEntry = st.byDate.get(row.match_date) ?? { matches: 0, squad: 0, wins: 0 };
     dEntry.matches++;
-    if (row.is_clan_squad) dEntry.squad++;
+    if (isClanSquad) dEntry.squad++;
     if (row.won) dEntry.wins++;
     st.byDate.set(row.match_date, dEntry);
 
@@ -237,23 +269,15 @@ publicRoutes.get('/dashboard', async (c) => {
     if (!dayMatches.has(row.match_date)) dayMatches.set(row.match_date, new Set());
     dayMatches.get(row.match_date)!.add(row.match_id);
 
-    if (row.is_clan_squad) {
+    if (isClanSquad) {
       if (!daySquadMatches.has(row.match_date)) daySquadMatches.set(row.match_date, new Set());
       daySquadMatches.get(row.match_date)!.add(row.match_id);
     }
 
-    const rKey = `${row.match_id}:${row.roster_id || row.account_id}`;
     if (row.won) {
       if (!dayWinRosters.has(row.match_date)) dayWinRosters.set(row.match_date, new Set());
       dayWinRosters.get(row.match_date)!.add(rKey);
       uniqueWinRosters14d.add(rKey);
-    }
-
-    if (row.roster_id) {
-      const grp = rosterGroup.get(rKey) ?? { accounts: new Set(), won: false };
-      grp.accounts.add(row.account_id);
-      if (row.won) grp.won = true;
-      rosterGroup.set(rKey, grp);
     }
   }
 
@@ -395,6 +419,7 @@ publicRoutes.get('/dashboard', async (c) => {
 
   const payload: DashboardPayload = {
     isAdmin,
+    clans,
     config: cfg,
     summary,
     members,
@@ -412,33 +437,40 @@ publicRoutes.get('/members/:accountId', async (c) => {
   const db = c.env.DB;
   const isAdmin = c.get('isAdmin');
   const accountId = c.req.param('accountId');
+  const clan = await resolveClan(db, c.req.query('clan'));
+  if (!clan) {
+    return c.json({ error: '未找到指定战队' }, 404);
+  }
+
   const nowMs = Date.now();
   const cutoff14Iso = new Date(nowMs - 14 * 24 * 3600 * 1000).toISOString();
   const cutoff30Iso = new Date(nowMs - 30 * 24 * 3600 * 1000).toISOString();
   const dates30 = getRecentShanghaiDates(30, nowMs);
 
-  const [configRow, memberRow, mm30Res, recentMatchesRes, eventsRes] = await Promise.all([
-    db.prepare('SELECT * FROM clan_config WHERE id = 1').first<ConfigRow>(),
-    db.prepare('SELECT * FROM members WHERE account_id = ?').bind(accountId).first<MemberDbRow>(),
+  const [memberRow, mm30Res, recentMatchesRes, peers30Res] = await Promise.all([
+    db
+      .prepare('SELECT * FROM members WHERE managed_clan_id = ? AND account_id = ?')
+      .bind(clan.id, accountId)
+      .first<MemberDbRow>(),
     db
       .prepare(
-        `SELECT match_created_at, match_date, is_clan_squad, time_survived, won, clan_teammates
+        `SELECT match_id, match_created_at, match_date, roster_id, time_survived, won
          FROM member_matches
          WHERE account_id = ? AND is_valid_activity = 1 AND match_created_at >= ?`
       )
       .bind(accountId, cutoff30Iso)
       .all<{
+        match_id: string;
         match_created_at: string;
         match_date: string;
-        is_clan_squad: number;
+        roster_id: string;
         time_survived: number;
         won: number;
-        clan_teammates: string;
       }>(),
     db
       .prepare(
-        `SELECT match_id, match_created_at, game_mode, match_type, map_name, time_survived,
-                kills, assists, damage_dealt, win_place, won, clan_teammates, is_clan_squad
+        `SELECT match_id, match_created_at, game_mode, match_type, map_name, roster_id,
+                time_survived, kills, assists, damage_dealt, win_place, won
          FROM member_matches
          WHERE account_id = ? AND is_valid_activity = 1
          ORDER BY match_created_at DESC
@@ -451,39 +483,101 @@ publicRoutes.get('/members/:accountId', async (c) => {
         game_mode: string;
         match_type: string;
         map_name: string;
+        roster_id: string;
         time_survived: number;
         kills: number;
         assists: number;
         damage_dealt: number;
         win_place: number;
         won: number;
-        clan_teammates: string;
-        is_clan_squad: number;
       }>(),
     db
       .prepare(
-        `SELECT * FROM clan_events
-         WHERE account_id = ? OR actor_names LIKE ?
-         ORDER BY occurred_at DESC, id DESC
-         LIMIT 20`
+        `SELECT mm_peer.match_id, mm_peer.roster_id, m.current_name
+         FROM member_matches mm_self
+         INNER JOIN member_matches mm_peer
+           ON mm_peer.match_id = mm_self.match_id
+          AND mm_peer.roster_id = mm_self.roster_id
+          AND mm_peer.account_id != mm_self.account_id
+         INNER JOIN members m
+           ON m.account_id = mm_peer.account_id
+          AND m.managed_clan_id = ?
+         WHERE mm_self.account_id = ?
+           AND mm_self.is_valid_activity = 1
+           AND mm_self.roster_id != ''
+           AND mm_self.match_created_at >= ?`
       )
-      .bind(accountId, `%${accountId}%`)
-      .all<EventDbRow>(),
+      .bind(clan.id, accountId, cutoff30Iso)
+      .all<{ match_id: string; roster_id: string; current_name: string }>(),
   ]);
 
   if (!memberRow) {
     return c.json({ error: '未找到该成员' }, 404);
   }
 
+  // Build strict same-clan teammates lookup map keyed by match_id:roster_id
+  const matesByMatchRoster = new Map<string, Set<string>>();
+  for (const peer of peers30Res.results ?? []) {
+    const key = `${peer.match_id}:${peer.roster_id}`;
+    const set = matesByMatchRoster.get(key) ?? new Set<string>();
+    set.add(peer.current_name);
+    matesByMatchRoster.set(key, set);
+  }
+
+  // Backfill same-clan peers for any recentMatches older than 30d (at most 20 ids)
+  const recentMatchRows = recentMatchesRes.results ?? [];
+  const olderMatchIds = Array.from(
+    new Set(
+      recentMatchRows
+        .filter((r) => r.roster_id && r.match_created_at < cutoff30Iso)
+        .map((r) => r.match_id)
+    )
+  );
+
+  const [olderPeersRes, eventsRes] = await Promise.all([
+    olderMatchIds.length > 0
+      ? db
+          .prepare(
+            `SELECT mm_peer.match_id, mm_peer.roster_id, m.current_name
+             FROM member_matches mm_peer
+             INNER JOIN members m
+               ON m.account_id = mm_peer.account_id
+              AND m.managed_clan_id = ?
+             WHERE mm_peer.match_id IN (${olderMatchIds.map(() => '?').join(',')})
+               AND mm_peer.account_id != ?
+               AND mm_peer.roster_id != ''`
+          )
+          .bind(clan.id, ...olderMatchIds, accountId)
+          .all<{ match_id: string; roster_id: string; current_name: string }>()
+      : Promise.resolve({ results: [] as Array<{ match_id: string; roster_id: string; current_name: string }> }),
+    db
+      .prepare(
+        `SELECT * FROM clan_events
+         WHERE managed_clan_id = ?
+           AND (account_id = ? OR actor_names LIKE ?)
+         ORDER BY occurred_at DESC, id DESC
+         LIMIT 20`
+      )
+      .bind(clan.id, accountId, `%"${memberRow.current_name}"%`)
+      .all<EventDbRow>(),
+  ]);
+
+  for (const peer of olderPeersRes.results ?? []) {
+    const key = `${peer.match_id}:${peer.roster_id}`;
+    const set = matesByMatchRoster.get(key) ?? new Set<string>();
+    set.add(peer.current_name);
+    matesByMatchRoster.set(key, set);
+  }
+
   const thresholds = {
-    activeDaysThreshold: configRow?.active_days_threshold ?? 3,
-    warningDaysThreshold: configRow?.warning_days_threshold ?? 10,
-    criticalDaysThreshold: configRow?.critical_days_threshold ?? 30,
+    activeDaysThreshold: clan.active_days_threshold ?? 3,
+    warningDaysThreshold: clan.warning_days_threshold ?? 10,
+    criticalDaysThreshold: clan.critical_days_threshold ?? 30,
   };
   const weights = {
-    scoreMatchWeight: configRow?.score_match_weight ?? 4,
-    scoreHourWeight: configRow?.score_hour_weight ?? 6,
-    scoreSquadBonus: configRow?.score_squad_bonus ?? 3,
+    scoreMatchWeight: clan.score_match_weight ?? 4,
+    scoreHourWeight: clan.score_hour_weight ?? 6,
+    scoreSquadBonus: clan.score_squad_bonus ?? 3,
   };
 
   const mm30 = mm30Res.results ?? [];
@@ -496,19 +590,24 @@ publicRoutes.get('/members/:accountId', async (c) => {
   let sec14d = 0;
 
   for (const row of mm30) {
+    const mates = row.roster_id
+      ? Array.from(matesByMatchRoster.get(`${row.match_id}:${row.roster_id}`) ?? [])
+      : [];
+    const isClanSquad = mates.length > 0;
+
     const cell = byDate.get(row.match_date) ?? { matches: 0, squad: 0, wins: 0 };
     cell.matches++;
-    if (row.is_clan_squad) cell.squad++;
+    if (isClanSquad) cell.squad++;
     if (row.won) cell.wins++;
     byDate.set(row.match_date, cell);
 
-    for (const mate of safeParseJson<string[]>(row.clan_teammates, [])) {
+    for (const mate of mates) {
       mateCount.set(mate, (mateCount.get(mate) ?? 0) + 1);
     }
 
     if (row.match_created_at >= cutoff14Iso) {
       matches14d++;
-      if (row.is_clan_squad) squadMatches14d++;
+      if (isClanSquad) squadMatches14d++;
       if (row.won) wins14d++;
       sec14d += row.time_survived;
     }
@@ -535,41 +634,29 @@ publicRoutes.get('/members/:accountId', async (c) => {
     .slice(0, 6)
     .map(([name, count]) => ({ name, count }));
 
-  const recentMatches: MemberMatchItemDTO[] = (recentMatchesRes.results ?? []).map((r) => ({
-    matchId: r.match_id,
-    matchCreatedAt: r.match_created_at,
-    gameMode: r.game_mode,
-    matchType: r.match_type,
-    mapName: r.map_name,
-    mapLabel: getMapLabel(r.map_name),
-    timeSurvived: r.time_survived,
-    kills: r.kills,
-    assists: r.assists,
-    damageDealt: r.damage_dealt,
-    winPlace: r.win_place,
-    won: Boolean(r.won),
-    clanTeammates: safeParseJson<string[]>(r.clan_teammates, []),
-    isClanSquad: Boolean(r.is_clan_squad),
-  }));
+  const recentMatches: MemberMatchItemDTO[] = recentMatchRows.map((r) => {
+    const mates = r.roster_id
+      ? Array.from(matesByMatchRoster.get(`${r.match_id}:${r.roster_id}`) ?? [])
+      : [];
+    return {
+      matchId: r.match_id,
+      matchCreatedAt: r.match_created_at,
+      gameMode: r.game_mode,
+      matchType: r.match_type,
+      mapName: r.map_name,
+      mapLabel: getMapLabel(r.map_name),
+      timeSurvived: r.time_survived,
+      kills: r.kills,
+      assists: r.assists,
+      damageDealt: r.damage_dealt,
+      winPlace: r.win_place,
+      won: Boolean(r.won),
+      clanTeammates: mates,
+      isClanSquad: mates.length > 0,
+    };
+  });
 
-  // Also grab squad chicken dinners that mention current_name in actor_names
-  const nameEventsRes = await db
-    .prepare(
-      `SELECT * FROM clan_events
-       WHERE account_id = ? OR actor_names LIKE ?
-       ORDER BY occurred_at DESC, id DESC
-       LIMIT 20`
-    )
-    .bind(accountId, `%"${memberRow.current_name}"%`)
-    .all<EventDbRow>();
-
-  const mergedEventsMap = new Map<number, ClanEventDTO>();
-  for (const row of [...(eventsRes.results ?? []), ...(nameEventsRes.results ?? [])]) {
-    mergedEventsMap.set(row.id, mapEventRow(row));
-  }
-  const events = Array.from(mergedEventsMap.values())
-    .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt))
-    .slice(0, 15);
+  const events = (eventsRes.results ?? []).slice(0, 15).map(mapEventRow);
 
   const detail: MemberDetailDTO = {
     accountId: memberRow.account_id,
@@ -613,9 +700,21 @@ publicRoutes.get('/members/:accountId', async (c) => {
 
 publicRoutes.get('/members/:accountId/season-stats', async (c) => {
   const accountId = c.req.param('accountId');
-  const exists = await c.env.DB.prepare('SELECT account_id FROM members WHERE account_id = ?')
-    .bind(accountId)
-    .first<{ account_id: string }>();
+  const clanParam = c.req.query('clan');
+  const clan = clanParam ? await resolveClan(c.env.DB, clanParam) : null;
+  if (clanParam && !clan) {
+    return c.json({ error: '未找到指定战队' }, 404);
+  }
+
+  const exists = clan
+    ? await c.env.DB.prepare(
+        'SELECT account_id FROM members WHERE managed_clan_id = ? AND account_id = ?'
+      )
+        .bind(clan.id, accountId)
+        .first<{ account_id: string }>()
+    : await c.env.DB.prepare('SELECT account_id FROM members WHERE account_id = ? LIMIT 1')
+        .bind(accountId)
+        .first<{ account_id: string }>();
 
   if (!exists) {
     return c.json({ error: '未找到该成员' }, 404);
@@ -627,26 +726,32 @@ publicRoutes.get('/members/:accountId/season-stats', async (c) => {
     seasonId,
     forceRefresh,
     isAdmin: c.get('isAdmin'),
+    shard: clan?.shard,
   });
   return c.json(stats);
 });
 
 publicRoutes.get('/events', async (c) => {
   const db = c.env.DB;
+  const clan = await resolveClan(db, c.req.query('clan'));
+  if (!clan) {
+    return c.json({ error: '未找到指定战队' }, 404);
+  }
+
   const type = c.req.query('type') || 'all';
   const limit = Math.min(100, Math.max(10, Number(c.req.query('limit') || 60)));
 
-  let sql = 'SELECT * FROM clan_events';
-  const binds: unknown[] = [];
+  let sql = 'SELECT * FROM clan_events WHERE managed_clan_id = ?';
+  const binds: unknown[] = [clan.id];
 
   if (type === 'chicken_dinner') {
-    sql += ` WHERE event_type = 'chicken_dinner'`;
+    sql += ` AND event_type = 'chicken_dinner'`;
   } else if (type === 'clan') {
-    sql += ` WHERE event_type IN ('left_clan', 'joined_clan', 'member_count_change', 'clan_level_up')`;
+    sql += ` AND event_type IN ('left_clan', 'joined_clan', 'member_count_change', 'clan_level_up')`;
   } else if (type === 'anomaly') {
-    sql += ` WHERE event_type IN ('left_clan', 'renamed', 'banned', 'unbanned')`;
+    sql += ` AND event_type IN ('left_clan', 'renamed', 'banned', 'unbanned')`;
   } else if (type === 'comeback') {
-    sql += ` WHERE event_type = 'comeback'`;
+    sql += ` AND event_type = 'comeback'`;
   }
 
   sql += ' ORDER BY occurred_at DESC, id DESC LIMIT ?';

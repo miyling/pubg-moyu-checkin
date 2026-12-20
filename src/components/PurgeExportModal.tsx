@@ -8,6 +8,7 @@ interface PurgeExportModalProps {
   isOpen: boolean;
   onClose: () => void;
   clanName: string;
+  clanSlug?: string;
   defaultDays: number;
   members: MemberSummaryDTO[];
   isAdmin: boolean;
@@ -17,6 +18,7 @@ export function PurgeExportModal({
   isOpen,
   onClose,
   clanName,
+  clanSlug,
   defaultDays,
   members,
   isAdmin,
@@ -60,9 +62,10 @@ export function PurgeExportModal({
     const blob = new Blob([result.text], { type: 'text/plain;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `purge-list.${ext}`;
+    const filename = clanSlug ? `purge-list-${clanSlug}.${ext}` : `purge-list.${ext}`;
+    a.download = filename;
     a.click();
-    toast.success(`已下载 purge-list.${ext}`);
+    toast.success(`已下载 ${filename}`);
   }
 
   return (

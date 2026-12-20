@@ -1,5 +1,6 @@
 import type {
   ClanEventDTO,
+  ClanListItemDTO,
   DashboardPayload,
   DiscoveredTeammateDTO,
   MemberDetailDTO,
@@ -7,6 +8,31 @@ import type {
   SyncRunDTO,
   SyncStepResult,
 } from '../../shared/types';
+
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
+export type ClanKey = string | number | null | undefined;
+
+function withClanQuery(path: string, clan?: ClanKey, extra?: Record<string, string>): string {
+  const params = new URLSearchParams();
+  if (clan !== undefined && clan !== null && String(clan).trim() !== '') {
+    params.set('clan', String(clan).trim());
+  }
+  if (extra) {
+    for (const [k, v] of Object.entries(extra)) {
+      if (v !== '') params.set(k, v);
+    }
+  }
+  const qs = params.toString();
+  return qs ? `${path}?${qs}` : path;
+}
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
@@ -19,29 +45,36 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   });
   const data = (await res.json().catch(() => ({}))) as T & { error?: string };
   if (!res.ok) {
-    throw new Error(data.error || `请求失败 (${res.status})`);
+    throw new ApiError(data.error || `请求失败 (${res.status})`, res.status);
   }
   return data;
 }
 
 export const api = {
-  getDashboard: () => request<DashboardPayload>('/api/dashboard'),
+  getClans: () => request<{ clans: ClanListItemDTO[] }>('/api/clans'),
 
-  getMemberDetail: (accountId: string) =>
-    request<MemberDetailDTO>(`/api/members/${encodeURIComponent(accountId)}`),
+  getDashboard: (clan?: ClanKey) =>
+    request<DashboardPayload>(withClanQuery('/api/dashboard', clan)),
 
-  getMemberSeasonStats: (accountId: string, seasonId = 'current', forceRefresh = false) => {
-    const params = new URLSearchParams();
-    if (seasonId) params.set('seasonId', seasonId);
-    if (forceRefresh) params.set('refresh', '1');
-    return request<MemberSeasonStatsDTO>(
-      `/api/members/${encodeURIComponent(accountId)}/season-stats?${params.toString()}`
-    );
-  },
+  getMemberDetail: (accountId: string, clan?: ClanKey) =>
+    request<MemberDetailDTO>(withClanQuery(`/api/members/${encodeURIComponent(accountId)}`, clan)),
 
-  getEvents: (type = 'all', limit = 60) =>
+  getMemberSeasonStats: (
+    accountId: string,
+    seasonId = 'current',
+    forceRefresh = false,
+    clan?: ClanKey
+  ) =>
+    request<MemberSeasonStatsDTO>(
+      withClanQuery(`/api/members/${encodeURIComponent(accountId)}/season-stats`, clan, {
+        ...(seasonId ? { seasonId } : {}),
+        ...(forceRefresh ? { refresh: '1' } : {}),
+      })
+    ),
+
+  getEvents: (type = 'all', limit = 60, clan?: ClanKey) =>
     request<{ events: ClanEventDTO[] }>(
-      `/api/events?type=${encodeURIComponent(type)}&limit=${limit}`
+      withClanQuery('/api/events', clan, { type, limit: String(limit) })
     ),
 
   login: (password: string) =>
@@ -55,7 +88,56 @@ export const api = {
       method: 'POST',
     }),
 
-  detectClanByPlayer: (playerName: string) =>
+  // Multi-clan lifecycle management
+  createClan: (payload: {
+    mode: 'detect' | 'bind' | 'manual';
+    playerName?: string;
+    clanId?: string;
+    clanName?: string;
+    clanTag?: string;
+    shard?: string;
+    slug?: string;
+    addPlayerToRoster?: boolean;
+  }) =>
+    request<{
+      ok: boolean;
+      clan: ClanListItemDTO;
+      matchedPlayer?: string;
+      playerAdded?: boolean;
+    }>('/api/admin/clans', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updateClan: (
+    idOrSlug: string | number,
+    payload: {
+      clanName?: string;
+      clanTag?: string;
+      slug?: string;
+      shard?: string;
+      isDefault?: boolean;
+      sortOrder?: number;
+    }
+  ) =>
+    request<{ ok: boolean; clan: ClanListItemDTO }>(
+      `/api/admin/clans/${encodeURIComponent(String(idOrSlug))}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  deleteClan: (idOrSlug: string | number) =>
+    request<{ ok: boolean; fallbackClanSlug: string }>(
+      `/api/admin/clans/${encodeURIComponent(String(idOrSlug))}`,
+      {
+        method: 'DELETE',
+      }
+    ),
+
+  // Per-clan configuration & member operations
+  detectClanByPlayer: (playerName: string, clan?: ClanKey) =>
     request<{
       ok: boolean;
       matchedPlayer: string;
@@ -66,12 +148,12 @@ export const api = {
         clanLevel: number;
         clanMemberCount: number;
       };
-    }>('/api/admin/clan/detect', {
+    }>(withClanQuery('/api/admin/clan/detect', clan), {
       method: 'POST',
       body: JSON.stringify({ playerName }),
     }),
 
-  bindClanId: (clanId: string) =>
+  bindClanId: (clanId: string, clan?: ClanKey) =>
     request<{
       ok: boolean;
       clan: {
@@ -81,25 +163,28 @@ export const api = {
         clanLevel: number;
         clanMemberCount: number;
       };
-    }>('/api/admin/clan/bind', {
+    }>(withClanQuery('/api/admin/clan/bind', clan), {
       method: 'POST',
       body: JSON.stringify({ clanId }),
     }),
 
-  updateConfig: (payload: {
-    activeDaysThreshold: number;
-    warningDaysThreshold: number;
-    criticalDaysThreshold: number;
-    scoreMatchWeight: number;
-    scoreHourWeight: number;
-    scoreSquadBonus: number;
-  }) =>
-    request<{ ok: boolean }>('/api/admin/config', {
+  updateConfig: (
+    payload: {
+      activeDaysThreshold: number;
+      warningDaysThreshold: number;
+      criticalDaysThreshold: number;
+      scoreMatchWeight: number;
+      scoreHourWeight: number;
+      scoreSquadBonus: number;
+    },
+    clan?: ClanKey
+  ) =>
+    request<{ ok: boolean }>(withClanQuery('/api/admin/config', clan), {
       method: 'PUT',
       body: JSON.stringify(payload),
     }),
 
-  importMembers: (names: string[]) =>
+  importMembers: (names: string[], clan?: ClanKey) =>
     request<{
       ok: boolean;
       added: string[];
@@ -107,7 +192,7 @@ export const api = {
       notFound: string[];
       matchesQueued: number;
       rateLimited: boolean;
-    }>('/api/admin/members/import', {
+    }>(withClanQuery('/api/admin/members/import', clan), {
       method: 'POST',
       body: JSON.stringify({ names }),
     }),
@@ -120,44 +205,61 @@ export const api = {
       isExempt?: boolean;
       exemptReason?: string;
       exemptUntil?: string;
-    }
+    },
+    clan?: ClanKey
   ) =>
-    request<{ ok: boolean }>(`/api/admin/members/${encodeURIComponent(accountId)}`, {
-      method: 'PATCH',
-      body: JSON.stringify(payload),
-    }),
+    request<{ ok: boolean }>(
+      withClanQuery(`/api/admin/members/${encodeURIComponent(accountId)}`, clan),
+      {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      }
+    ),
 
-  deleteMember: (accountId: string) =>
-    request<{ ok: boolean }>(`/api/admin/members/${encodeURIComponent(accountId)}`, {
-      method: 'DELETE',
-    }),
+  deleteMember: (accountId: string, clan?: ClanKey) =>
+    request<{ ok: boolean }>(
+      withClanQuery(`/api/admin/members/${encodeURIComponent(accountId)}`, clan),
+      {
+        method: 'DELETE',
+      }
+    ),
 
-  runSyncStep: (forcePlayers = false) =>
-    request<SyncStepResult>('/api/admin/sync/step', {
+  runSyncStep: (options?: { forcePlayers?: boolean; clan?: ClanKey; scope?: 'clan' | 'all' }) =>
+    request<SyncStepResult>(
+      withClanQuery('/api/admin/sync/step', options?.scope === 'all' ? undefined : options?.clan),
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          forcePlayers: Boolean(options?.forcePlayers),
+          scope: options?.scope ?? 'clan',
+        }),
+      }
+    ),
+
+  getSyncRuns: (clan?: ClanKey) =>
+    request<{ runs: SyncRunDTO[] }>(withClanQuery('/api/admin/sync/runs', clan)),
+
+  getDiscoveredTeammates: (clan?: ClanKey) =>
+    request<{ items: DiscoveredTeammateDTO[] }>(withClanQuery('/api/admin/discovered', clan)),
+
+  checkDiscoveredClan: (clan?: ClanKey) =>
+    request<{ ok: boolean; checked: number }>(withClanQuery('/api/admin/discovered/check', clan), {
       method: 'POST',
-      body: JSON.stringify({ forcePlayers }),
     }),
 
-  getSyncRuns: () => request<{ runs: SyncRunDTO[] }>('/api/admin/sync/runs'),
-
-  getDiscoveredTeammates: () =>
-    request<{ items: DiscoveredTeammateDTO[] }>('/api/admin/discovered'),
-
-  checkDiscoveredClan: () =>
-    request<{ ok: boolean; checked: number }>('/api/admin/discovered/check', {
-      method: 'POST',
-    }),
-
-  adoptDiscovered: (accountId: string) =>
+  adoptDiscovered: (accountId: string, clan?: ClanKey) =>
     request<{ ok: boolean; sync?: SyncStepResult }>(
-      `/api/admin/discovered/${encodeURIComponent(accountId)}/adopt`,
+      withClanQuery(`/api/admin/discovered/${encodeURIComponent(accountId)}/adopt`, clan),
       {
         method: 'POST',
       }
     ),
 
-  dismissDiscovered: (accountId: string) =>
-    request<{ ok: boolean }>(`/api/admin/discovered/${encodeURIComponent(accountId)}/dismiss`, {
-      method: 'POST',
-    }),
+  dismissDiscovered: (accountId: string, clan?: ClanKey) =>
+    request<{ ok: boolean }>(
+      withClanQuery(`/api/admin/discovered/${encodeURIComponent(accountId)}/dismiss`, clan),
+      {
+        method: 'POST',
+      }
+    ),
 };

@@ -11,6 +11,7 @@ import { formatDateTime, formatDurationMMSS } from '../lib/format';
 
 interface SeasonStatsSectionProps {
   accountId: string;
+  clanKey?: string;
 }
 
 type ModeTabItem =
@@ -51,7 +52,7 @@ function adrColor(adr: number): string {
   return 'text-slate-100';
 }
 
-export function SeasonStatsSection({ accountId }: SeasonStatsSectionProps) {
+export function SeasonStatsSection({ accountId, clanKey }: SeasonStatsSectionProps) {
   const [selectedSeasonId, setSelectedSeasonId] = useState<string>('current');
   const [data, setData] = useState<MemberSeasonStatsDTO | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -66,7 +67,7 @@ export function SeasonStatsSection({ accountId }: SeasonStatsSectionProps) {
       else setLoading(true);
 
       try {
-        const res = await api.getMemberSeasonStats(accountId, seasonId, forceRefresh);
+        const res = await api.getMemberSeasonStats(accountId, seasonId, forceRefresh, clanKey);
         if (seq !== reqSeqRef.current) return;
         setData(res);
         setSelectedSeasonId(res.seasonId);
@@ -110,7 +111,7 @@ export function SeasonStatsSection({ accountId }: SeasonStatsSectionProps) {
         }
       }
     },
-    [accountId]
+    [accountId, clanKey]
   );
 
   // Reset to current season whenever member changes

@@ -5,6 +5,7 @@ import type {
   SeasonOptionDTO,
 } from '../../shared/types';
 import type { WorkerEnv } from '../env';
+import { getApiState, saveApiRateLimit } from './clans';
 import {
   fetchPlayerRankedStats,
   fetchPlayerSeasonStats,
@@ -233,21 +234,6 @@ interface CacheRow {
   fetched_at: string;
 }
 
-async function saveRateLimitLocal(db: D1Database, rl: RateLimitInfo): Promise<void> {
-  if (rl.limit === null && rl.remaining === null && rl.reset === null) return;
-  await db
-    .prepare(
-      `UPDATE clan_config
-       SET rate_limit_limit = COALESCE(?, rate_limit_limit),
-           rate_limit_remaining = COALESCE(?, rate_limit_remaining),
-           rate_limit_reset = COALESCE(?, rate_limit_reset),
-           updated_at = ?
-       WHERE id = 1`
-    )
-    .bind(rl.limit, rl.remaining, rl.reset, new Date().toISOString())
-    .run();
-}
-
 function buildSeasonOptions(rows: SeasonRow[]): SeasonOptionDTO[] {
   const sorted = [...rows].sort(
     (a, b) => b.is_current - a.is_current || b.season_number - a.season_number
@@ -321,7 +307,7 @@ export async function ensureSeasonCatalog(
 
   try {
     const { seasons, rateLimit } = await fetchSeasons(apiKey, shard);
-    await saveRateLimitLocal(db, rateLimit);
+    await saveApiRateLimit(db, rateLimit);
 
     if (seasons.length > 0) {
       const nowIso = new Date().toISOString();
@@ -369,7 +355,7 @@ export async function ensureSeasonCatalog(
     return { seasons: buildSeasonOptions(existing), rateLimit };
   } catch (err) {
     if (err instanceof PubgApiError) {
-      await saveRateLimitLocal(db, err.rateLimit);
+      await saveApiRateLimit(db, err.rateLimit);
     }
     // Fall back to existing cached catalog if available
     return { seasons: buildSeasonOptions(existing), rateLimit: null };
@@ -380,22 +366,28 @@ export async function getMemberSeasonStats(
   db: D1Database,
   env: WorkerEnv,
   accountId: string,
-  options?: { seasonId?: string; forceRefresh?: boolean; isAdmin?: boolean }
+  options?: { seasonId?: string; forceRefresh?: boolean; isAdmin?: boolean; shard?: string }
 ): Promise<MemberSeasonStatsDTO> {
   const apiKey = env.PUBG_API_KEY?.trim() || '';
-  const cfg = await db
-    .prepare(
-      'SELECT shard, rate_limit_remaining, rate_limit_reset FROM clan_config WHERE id = 1'
-    )
-    .first<{
-      shard: string;
-      rate_limit_remaining: number | null;
-      rate_limit_reset: number | null;
-    }>();
+  const apiState = await getApiState(db);
 
-  const shard = cfg?.shard || env.DEFAULT_SHARD || 'steam';
-  let remaining = cfg?.rate_limit_remaining ?? null;
-  let reset = cfg?.rate_limit_reset ?? null;
+  let shard = options?.shard;
+  if (!shard) {
+    const memberShardRow = await db
+      .prepare(
+        `SELECT c.shard
+         FROM members m
+         INNER JOIN clans c ON c.id = m.managed_clan_id
+         WHERE m.account_id = ?
+         ORDER BY c.is_default DESC, c.id ASC
+         LIMIT 1`
+      )
+      .bind(accountId)
+      .first<{ shard: string }>();
+    shard = memberShardRow?.shard || env.DEFAULT_SHARD || 'steam';
+  }
+  let remaining = apiState.rate_limit_remaining ?? null;
+  let reset = apiState.rate_limit_reset ?? null;
 
   const isRateLimitedNow = () => {
     const nowSec = Math.floor(Date.now() / 1000);
@@ -526,13 +518,13 @@ export async function getMemberSeasonStats(
 
   try {
     const normalRes = await fetchPlayerSeasonStats(apiKey, shard, accountId, targetOption.seasonId);
-    await saveRateLimitLocal(db, normalRes.rateLimit);
+    await saveApiRateLimit(db, normalRes.rateLimit);
     remaining = normalRes.rateLimit.remaining ?? remaining;
     reset = normalRes.rateLimit.reset ?? reset;
     normalRaw = normalRes.stats;
   } catch (err) {
     if (err instanceof PubgApiError) {
-      await saveRateLimitLocal(db, err.rateLimit);
+      await saveApiRateLimit(db, err.rateLimit);
       if (err.status === 429) {
         if (cached) return buildFromCache(cached, { rateLimited: true });
         return {
@@ -584,13 +576,13 @@ export async function getMemberSeasonStats(
           accountId,
           targetOption.seasonId
         );
-        await saveRateLimitLocal(db, rankedRes.rateLimit);
+        await saveApiRateLimit(db, rankedRes.rateLimit);
         remaining = rankedRes.rateLimit.remaining ?? remaining;
         reset = rankedRes.rateLimit.reset ?? reset;
         rankedRaw = rankedRes.stats;
       } catch (err) {
         if (err instanceof PubgApiError) {
-          await saveRateLimitLocal(db, err.rateLimit);
+          await saveApiRateLimit(db, err.rateLimit);
           if (err.status === 429) rankedRateLimited = true;
         }
       }
@@ -650,52 +642,47 @@ export async function trickleRefreshMemberSeasonStats(
   const apiKey = env.PUBG_API_KEY?.trim() || '';
   if (!apiKey) return false;
 
-  const cfg = await db
-    .prepare(
-      'SELECT shard, rate_limit_remaining, rate_limit_reset FROM clan_config WHERE id = 1'
-    )
-    .first<{
-      shard: string;
-      rate_limit_remaining: number | null;
-      rate_limit_reset: number | null;
-    }>();
-
-  const shard = cfg?.shard || env.DEFAULT_SHARD || 'steam';
+  const apiState = await getApiState(db);
   const nowSec = Math.floor(Date.now() / 1000);
   if (
-    cfg?.rate_limit_remaining !== null &&
-    cfg?.rate_limit_remaining !== undefined &&
-    cfg.rate_limit_remaining < 4 &&
-    cfg.rate_limit_reset !== null &&
-    nowSec < cfg.rate_limit_reset
+    apiState.rate_limit_remaining !== null &&
+    apiState.rate_limit_remaining < 4 &&
+    apiState.rate_limit_reset !== null &&
+    nowSec < apiState.rate_limit_reset
   ) {
     return false;
   }
 
-  const catalog = await ensureSeasonCatalog(db, apiKey, shard, true);
-  const current = catalog.seasons.find((s) => s.isCurrent);
-  if (!current) return false;
-
+  // Pick the stalest member across all managed clans along with their clan's shard
   const cutoff = new Date(Date.now() - TRICKLE_STATS_TTL_MS).toISOString();
   const candidate = await db
     .prepare(
-      `SELECT m.account_id
+      `SELECT m.account_id, c.shard, MAX(s.fetched_at) AS last_stat_fetch
        FROM members m
+       INNER JOIN clans c ON c.id = m.managed_clan_id
+       LEFT JOIN pubg_seasons ps ON ps.shard = c.shard AND ps.is_current = 1
        LEFT JOIN member_season_stats s
-         ON s.account_id = m.account_id AND s.season_id = ?
-       WHERE s.fetched_at IS NULL OR s.fetched_at < ?
-       ORDER BY COALESCE(s.fetched_at, '') ASC
+         ON s.account_id = m.account_id AND s.season_id = ps.season_id
+       GROUP BY m.account_id, c.shard
+       HAVING last_stat_fetch IS NULL OR last_stat_fetch < ?
+       ORDER BY COALESCE(last_stat_fetch, '') ASC
        LIMIT 1`
     )
-    .bind(current.seasonId, cutoff)
-    .first<{ account_id: string }>();
+    .bind(cutoff)
+    .first<{ account_id: string; shard: string }>();
 
   if (!candidate) return false;
+
+  const shard = candidate.shard || env.DEFAULT_SHARD || 'steam';
+  const catalog = await ensureSeasonCatalog(db, apiKey, shard, true);
+  const current = catalog.seasons.find((s) => s.isCurrent);
+  if (!current) return false;
 
   const res = await getMemberSeasonStats(db, env, candidate.account_id, {
     seasonId: current.seasonId,
     forceRefresh: false,
     isAdmin: true,
+    shard,
   });
   return !res.fromCache && !res.error;
 }

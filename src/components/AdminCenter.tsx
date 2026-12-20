@@ -1,27 +1,36 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   Button,
   Card,
   Chip,
   Input,
   Label,
+  ListBox,
   ProgressBar,
+  Select,
   TextArea,
   toast,
 } from '@heroui/react';
 import {
+  Check,
+  Globe,
+  Layers,
   Link2,
   Lock,
+  Plus,
   RefreshCw,
   RotateCw,
   SearchCheck,
   Settings,
   Shield,
+  Star,
+  Trash2,
   UserPlus,
   X,
 } from 'lucide-react';
 import type {
   ClanConfigDTO,
+  ClanListItemDTO,
   DashboardPayload,
   DiscoveredTeammateDTO,
   SyncRunDTO,
@@ -32,19 +41,36 @@ import { ClanShield } from './ClanShield';
 
 interface AdminCenterProps {
   isAdmin: boolean;
+  clans: ClanListItemDTO[];
   config: ClanConfigDTO;
   memberCount: number;
   protectedMembers: NonNullable<DashboardPayload['protectedMembers']>;
+  onSelectClan: (slug: string) => void;
+  onClanSlugChanged: (newSlug: string) => void;
+  onClanDeleted: (fallbackSlug: string) => void;
+  onOpenCreateClan: () => void;
   onOpenLogin: () => void;
   onSelectMember: (accountId: string) => void;
   onDataChanged: () => Promise<void>;
 }
 
+const SHARD_OPTIONS = [
+  { id: 'steam', label: 'Steam (PC)' },
+  { id: 'kakao', label: 'Kakao (PC)' },
+  { id: 'psn', label: 'PlayStation' },
+  { id: 'xbox', label: 'Xbox' },
+];
+
 export function AdminCenter({
   isAdmin,
+  clans,
   config,
   memberCount,
   protectedMembers,
+  onSelectClan,
+  onClanSlugChanged,
+  onClanDeleted,
+  onOpenCreateClan,
   onOpenLogin,
   onSelectMember,
   onDataChanged,
@@ -52,6 +78,17 @@ export function AdminCenter({
   const [detectIgn, setDetectIgn] = useState('');
   const [manualClanId, setManualClanId] = useState(config.clanId);
   const [bindingBusy, setBindingBusy] = useState(false);
+
+  // Clan profile (display name, slug, shard)
+  const [editClanName, setEditClanName] = useState(config.clanName);
+  const [editSlug, setEditSlug] = useState(config.slug);
+  const [editShard, setEditShard] = useState(config.shard);
+  const [savingMeta, setSavingMeta] = useState(false);
+
+  // Multi-clan deck quick actions
+  const [copiedSlug, setCopiedSlug] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+  const [clanActionBusyId, setClanActionBusyId] = useState<number | null>(null);
 
   const [importText, setImportText] = useState('');
   const [importing, setImporting] = useState(false);
@@ -76,31 +113,36 @@ export function AdminCenter({
 
   useEffect(() => {
     setManualClanId(config.clanId);
+    setEditClanName(config.clanName);
+    setEditSlug(config.slug);
+    setEditShard(config.shard);
     setActiveDays(String(config.activeDaysThreshold));
     setWarningDays(String(config.warningDaysThreshold));
     setCriticalDays(String(config.criticalDaysThreshold));
     setMatchW(String(config.scoreMatchWeight));
     setHourW(String(config.scoreHourWeight));
     setSquadW(String(config.scoreSquadBonus));
+    setImportSummary('');
+    setConfirmDeleteId(null);
   }, [config]);
 
-  async function loadAdminAux() {
+  const loadAdminAux = useCallback(async () => {
     if (!isAdmin) return;
     try {
       const [runsRes, discRes] = await Promise.all([
-        api.getSyncRuns(),
-        api.getDiscoveredTeammates(),
+        api.getSyncRuns(config.id),
+        api.getDiscoveredTeammates(config.id),
       ]);
       setSyncRuns(runsRes.runs);
       setDiscovered(discRes.items);
     } catch {
       // ignore transient error
     }
-  }
+  }, [isAdmin, config.id]);
 
   useEffect(() => {
     loadAdminAux();
-  }, [isAdmin]);
+  }, [loadAdminAux]);
 
   if (!isAdmin) {
     return (
@@ -110,7 +152,7 @@ export function AdminCenter({
         </div>
         <h3 className="text-base font-bold text-slate-100">战队配置与同步中心（仅管理员可用）</h3>
         <p className="mt-1.5 max-w-md text-xs leading-relaxed text-slate-400">
-          登录后可配置战队、批量导入成员、手动同步数据、确认同排队友以及维护内部保护名单。
+          登录后可新增或切换管理多个战队、批量导入成员、手动同步数据、确认同排队友以及维护内部保护名单。
         </p>
         <Button className="mt-5" variant="primary" size="sm" onPress={onOpenLogin}>
           <Lock className="h-3.5 w-3.5" />
@@ -120,15 +162,88 @@ export function AdminCenter({
     );
   }
 
+  async function handleCopyClanLink(slug: string, name: string) {
+    const shareUrl = `${window.location.origin}/?clan=${encodeURIComponent(slug)}`;
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setCopiedSlug(slug);
+      toast.success(`已复制「${name}」直达链接`);
+      window.setTimeout(() => setCopiedSlug((cur) => (cur === slug ? null : cur)), 1800);
+    } catch {
+      toast.info(`直达链接：${shareUrl}`);
+    }
+  }
+
+  async function handleSetDefaultClan(clan: ClanListItemDTO) {
+    if (clanActionBusyId !== null) return;
+    setClanActionBusyId(clan.id);
+    try {
+      await api.updateClan(clan.id, { isDefault: true });
+      toast.success(`已将「${clan.clanName}」设为默认首页战队`);
+      await onDataChanged();
+    } catch (err) {
+      toast.danger(err instanceof Error ? err.message : '设置默认战队失败');
+    } finally {
+      setClanActionBusyId(null);
+    }
+  }
+
+  async function handleDeleteClan(clan: ClanListItemDTO) {
+    if (confirmDeleteId !== clan.id) {
+      setConfirmDeleteId(clan.id);
+      return;
+    }
+    if (clanActionBusyId !== null) return;
+    setClanActionBusyId(clan.id);
+    try {
+      const res = await api.deleteClan(clan.id);
+      toast.success(`已删除战队「${clan.clanName}」及其专属数据`);
+      setConfirmDeleteId(null);
+      if (clan.id === config.id) {
+        onClanDeleted(res.fallbackClanSlug);
+      } else {
+        await onDataChanged();
+      }
+    } catch (err) {
+      toast.danger(err instanceof Error ? err.message : '删除战队失败');
+    } finally {
+      setClanActionBusyId(null);
+    }
+  }
+
+  async function handleSaveClanMeta(e: React.FormEvent) {
+    e.preventDefault();
+    if (savingMeta) return;
+    setSavingMeta(true);
+    try {
+      const res = await api.updateClan(config.id, {
+        clanName: editClanName.trim(),
+        slug: editSlug.trim(),
+        shard: editShard,
+      });
+      toast.success('战队基础信息与直达链接已更新');
+      if (res.clan && res.clan.slug !== config.slug) {
+        onClanSlugChanged(res.clan.slug);
+      } else {
+        await onDataChanged();
+      }
+    } catch (err) {
+      toast.danger(err instanceof Error ? err.message : '保存基础信息失败');
+    } finally {
+      setSavingMeta(false);
+    }
+  }
+
   async function handleDetectClan(e: React.FormEvent) {
     e.preventDefault();
     if (!detectIgn.trim()) return;
     setBindingBusy(true);
     try {
-      const res = await api.detectClanByPlayer(detectIgn.trim());
+      const res = await api.detectClanByPlayer(detectIgn.trim(), config.id);
       toast.success(
         `已从 ${res.matchedPlayer} 识别并绑定 [${res.clan.clanTag}] ${res.clan.clanName}`
       );
+      setDetectIgn('');
       await onDataChanged();
     } catch (err) {
       toast.danger(err instanceof Error ? err.message : '自动识别失败');
@@ -142,7 +257,7 @@ export function AdminCenter({
     if (!manualClanId.trim()) return;
     setBindingBusy(true);
     try {
-      const res = await api.bindClanId(manualClanId.trim());
+      const res = await api.bindClanId(manualClanId.trim(), config.id);
       toast.success(`已校验并绑定战队 [${res.clan.clanTag}] ${res.clan.clanName}`);
       await onDataChanged();
     } catch (err) {
@@ -164,7 +279,7 @@ export function AdminCenter({
     setImporting(true);
     setImportSummary('');
     try {
-      const res = await api.importMembers(lines);
+      const res = await api.importMembers(lines, config.id);
       const parts = [
         `新增 ${res.added.length} 人`,
         res.updated.length > 0 ? `更新 ${res.updated.length} 人` : '',
@@ -189,11 +304,11 @@ export function AdminCenter({
     }
   }
 
-  async function handleRunIncrementalSync(forcePlayers = false) {
+  async function handleRunIncrementalSync(forcePlayers = false, scope: 'clan' | 'all' = 'clan') {
     if (syncing) return;
     setSyncing(true);
     setSyncProgress(12);
-    setSyncStatusMsg('正在启动同步…');
+    setSyncStatusMsg(scope === 'all' ? '正在启动全站多战队同步…' : `正在同步「${config.clanName}」…`);
     try {
       let totalPlayers = 0;
       let totalFetched = 0;
@@ -202,7 +317,11 @@ export function AdminCenter({
       // Loop up to 6 steps per click so queue drains rapidly while staying within CF limits
       for (let step = 1; step <= 6; step++) {
         setSyncStatusMsg(`正在同步第 ${step} 批数据…`);
-        const res = await api.runSyncStep(step === 1 && forcePlayers);
+        const res = await api.runSyncStep({
+          forcePlayers: step === 1 && forcePlayers,
+          clan: scope === 'clan' ? config.id : undefined,
+          scope,
+        });
         totalPlayers += res.playersSynced;
         totalFetched += res.matchesFetched;
         totalEvents += res.eventsCreated;
@@ -245,15 +364,18 @@ export function AdminCenter({
     e.preventDefault();
     setSavingCfg(true);
     try {
-      await api.updateConfig({
-        activeDaysThreshold: Number(activeDays) || 3,
-        warningDaysThreshold: Number(warningDays) || 10,
-        criticalDaysThreshold: Number(criticalDays) || 30,
-        scoreMatchWeight: Number(matchW) || 4,
-        scoreHourWeight: Number(hourW) || 6,
-        scoreSquadBonus: Number(squadW) || 3,
-      });
-      toast.success('活跃阈值与贡献分权重已保存并生效');
+      await api.updateConfig(
+        {
+          activeDaysThreshold: Number(activeDays) || 3,
+          warningDaysThreshold: Number(warningDays) || 10,
+          criticalDaysThreshold: Number(criticalDays) || 30,
+          scoreMatchWeight: Number(matchW) || 4,
+          scoreHourWeight: Number(hourW) || 6,
+          scoreSquadBonus: Number(squadW) || 3,
+        },
+        config.id
+      );
+      toast.success(`已保存「${config.clanName}」的活跃阈值与贡献分权重`);
       await onDataChanged();
     } catch (err) {
       toast.danger(err instanceof Error ? err.message : '保存失败');
@@ -265,7 +387,7 @@ export function AdminCenter({
   async function handleCheckDiscovered() {
     setCheckingDiscovered(true);
     try {
-      const res = await api.checkDiscoveredClan();
+      const res = await api.checkDiscoveredClan(config.id);
       toast.success(`已检测 ${res.checked} 位疑似队友的战队归属`);
       await loadAdminAux();
     } catch (err) {
@@ -279,15 +401,15 @@ export function AdminCenter({
     if (adoptingId) return;
     setAdoptingId(item.accountId);
     try {
-      const res = await api.adoptDiscovered(item.accountId);
+      const res = await api.adoptDiscovered(item.accountId, config.id);
       if (res.sync?.status === 'rate_limited') {
-        toast.warning(`已将 ${item.lastName} 加入监控（触发限流，稍后自动同步对局）`);
+        toast.warning(`已将 ${item.lastName} 加入「${config.clanName}」（触发限流，稍后自动同步）`);
       } else if (res.sync && res.sync.matchesFetched > 0) {
         toast.success(`已加入 ${item.lastName}，自动同步 ${res.sync.matchesFetched} 场近期对局`);
       } else if (res.sync && res.sync.playersSynced > 0) {
         toast.success(`已加入 ${item.lastName} 并读取最新状态`);
       } else {
-        toast.success(`已将 ${item.lastName} 加入监控名单`);
+        toast.success(`已将 ${item.lastName} 加入「${config.clanName}」监控名单`);
       }
       await onDataChanged();
       await loadAdminAux();
@@ -300,7 +422,7 @@ export function AdminCenter({
 
   async function handleDismissDiscovered(accountId: string) {
     try {
-      await api.dismissDiscovered(accountId);
+      await api.dismissDiscovered(accountId, config.id);
       await loadAdminAux();
     } catch (err) {
       toast.danger(err instanceof Error ? err.message : '操作失败');
@@ -309,12 +431,12 @@ export function AdminCenter({
 
   return (
     <div className="mt-4 space-y-4">
-      {/* 1. CLAN ID BINDING & STATUS */}
+      {/* 0. MULTI-CLAN PORTFOLIO DECK */}
       <Card className="bento-surface bento-gold-top rounded-2xl p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-sm font-bold text-slate-100">
-            <Link2 className="h-4 w-4 text-amber-400" />
-            <span>战队绑定与配置（Clan ID）</span>
+            <Layers className="h-4 w-4 text-amber-400" />
+            <span>多战队管理（共 {clans.length} 个战队）</span>
           </div>
           <div className="font-mono-num flex flex-wrap items-center gap-2 text-xs">
             <Chip
@@ -327,14 +449,149 @@ export function AdminCenter({
             <Chip size="sm" variant="soft" color="default">
               配额 {config.rateLimitRemaining ?? config.rateLimitLimit}/{config.rateLimitLimit} RPM
             </Chip>
+            <Button size="sm" variant="primary" onPress={onOpenCreateClan}>
+              <Plus className="h-3.5 w-3.5" />
+              新增战队
+            </Button>
           </div>
+        </div>
+
+        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {clans.map((c) => {
+            const isCurrent = c.id === config.id;
+            const isConfirmingDel = confirmDeleteId === c.id;
+            const isBusy = clanActionBusyId === c.id;
+
+            return (
+              <div
+                key={c.id}
+                role="button"
+                tabIndex={0}
+                onClick={() => !isCurrent && onSelectClan(c.slug)}
+                onKeyDown={(e) => {
+                  if ((e.key === 'Enter' || e.key === ' ') && !isCurrent) {
+                    e.preventDefault();
+                    onSelectClan(c.slug);
+                  }
+                }}
+                className={`flex flex-col justify-between gap-3 rounded-xl border p-3.5 text-left transition ${
+                  isCurrent
+                    ? 'border-amber-400/50 bg-amber-400/[0.07] shadow-[0_0_0_1px_rgba(245,176,20,0.2)]'
+                    : 'border-white/[0.08] bg-[#0a0e15] hover:border-amber-400/35 hover:bg-white/[0.03] cursor-pointer'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <ClanShield tag={c.clanTag} size={34} />
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {c.clanTag && (
+                          <span className="font-mono-num rounded bg-amber-400/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
+                            {c.clanTag}
+                          </span>
+                        )}
+                        <span className="truncate text-sm font-bold text-slate-100">
+                          {c.clanName}
+                        </span>
+                      </div>
+                      <div className="font-mono-num mt-0.5 text-[11px] text-slate-400">
+                        {c.clanLevel > 0 ? `Lv.${c.clanLevel} · ` : ''}
+                        {c.shard.toUpperCase()} · 监控 {c.trackedMemberCount}
+                        {c.clanMemberCount > 0 ? ` / ${c.clanMemberCount}` : ''} 人
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 flex-col items-end gap-1">
+                    {isCurrent && (
+                      <Chip size="sm" variant="soft" color="warning" className="h-5 px-1.5 text-[10px]">
+                        当前管理
+                      </Chip>
+                    )}
+                    {c.isDefault && (
+                      <Chip size="sm" variant="soft" color="default" className="h-5 px-1.5 text-[10px]">
+                        默认首页
+                      </Chip>
+                    )}
+                  </div>
+                </div>
+
+                <div
+                  className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] pt-2.5"
+                  onClick={(e) => e.stopPropagation()}
+                  onKeyDown={(e) => e.stopPropagation()}
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleCopyClanLink(c.slug, c.clanName)}
+                    className="font-mono-num inline-flex items-center gap-1 rounded-md bg-white/[0.04] px-2 py-1 text-[11px] text-slate-300 transition hover:bg-white/[0.08] hover:text-amber-200 cursor-pointer"
+                    title="点击复制直达链接"
+                  >
+                    {copiedSlug === c.slug ? (
+                      <Check className="h-3 w-3 text-emerald-400" />
+                    ) : (
+                      <Link2 className="h-3 w-3 text-amber-400/80" />
+                    )}
+                    <span>?clan={c.slug}</span>
+                  </button>
+
+                  <div className="flex items-center gap-1">
+                    {!c.isDefault && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 px-2 text-[11px] text-slate-300"
+                        isDisabled={isBusy}
+                        onPress={() => handleSetDefaultClan(c)}
+                      >
+                        <Star className="h-3 w-3" />
+                        设为默认
+                      </Button>
+                    )}
+                    {clans.length > 1 && (
+                      <Button
+                        size="sm"
+                        variant={isConfirmingDel ? 'danger-soft' : 'ghost'}
+                        className={`h-7 px-2 text-[11px] ${
+                          isConfirmingDel ? '' : 'text-slate-400 hover:text-rose-400'
+                        }`}
+                        isDisabled={isBusy}
+                        onPress={() => handleDeleteClan(c)}
+                      >
+                        <Trash2 className="h-3 w-3" />
+                        {isConfirmingDel ? '确认删除？' : '删除'}
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </Card>
+
+      {/* 1. ACTIVE CLAN BINDING & BASIC SETTINGS */}
+      <Card className="bento-surface rounded-2xl p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-sm font-bold text-slate-100">
+            <Link2 className="h-4 w-4 text-amber-400" />
+            <span>
+              当前战队绑定与基础设置 ·{' '}
+              <span className="text-amber-300">
+                {config.clanTag ? `[${config.clanTag}] ` : ''}
+                {config.clanName}
+              </span>
+            </span>
+          </div>
+          <Chip size="sm" variant="soft" color={config.clanId ? 'success' : 'warning'}>
+            {config.clanId ? '已绑定官方 Clan ID' : '尚未绑定 Clan ID'}
+          </Chip>
         </div>
 
         <div className="mt-4 grid grid-cols-1 gap-5 lg:grid-cols-12">
           <div className="space-y-4 lg:col-span-7">
             <form onSubmit={handleDetectClan} className="space-y-1.5">
               <Label className="text-xs font-semibold text-slate-200">
-                方式一：输入任意一位在队成员的 Steam 游戏 ID 自动识别（推荐）
+                方式一：输入任意一位在队成员的游戏 ID 自动识别（推荐）
               </Label>
               <div className="flex flex-col gap-2 sm:flex-row">
                 <Input
@@ -368,11 +625,72 @@ export function AdminCenter({
                 />
                 <Button
                   type="submit"
-                  variant="secondary"
+                  variant="primary"
                   isDisabled={bindingBusy || !manualClanId.trim()}
                   className="shrink-0"
                 >
                   校验并绑定
+                </Button>
+              </div>
+            </form>
+
+            {/* Editable display name, URL slug & platform shard */}
+            <form
+              onSubmit={handleSaveClanMeta}
+              className="grid grid-cols-1 gap-3 border-t border-white/[0.07] pt-4 sm:grid-cols-12"
+            >
+              <div className="space-y-1 sm:col-span-4">
+                <Label className="text-xs text-slate-400">战队显示名称</Label>
+                <Input
+                  value={editClanName}
+                  onChange={(e) => setEditClanName(e.target.value)}
+                  placeholder="战队名称"
+                  fullWidth
+                />
+              </div>
+              <div className="space-y-1 sm:col-span-4">
+                <Label className="text-xs text-slate-400">直达链接标识 (?clan=)</Label>
+                <Input
+                  value={editSlug}
+                  onChange={(e) =>
+                    setEditSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))
+                  }
+                  placeholder="如 main-team"
+                  className="font-mono-num"
+                  fullWidth
+                />
+              </div>
+              <div className="space-y-1 sm:col-span-4">
+                <Label className="text-xs text-slate-400">游戏平台</Label>
+                <Select
+                  aria-label="游戏平台"
+                  value={editShard}
+                  onChange={(v) => v && setEditShard(String(v))}
+                  fullWidth
+                >
+                  <Select.Trigger>
+                    <Select.Value />
+                    <Select.Indicator />
+                  </Select.Trigger>
+                  <Select.Popover>
+                    <ListBox>
+                      {SHARD_OPTIONS.map((opt) => (
+                        <ListBox.Item key={opt.id} id={opt.id} textValue={opt.label}>
+                          {opt.label}
+                        </ListBox.Item>
+                      ))}
+                    </ListBox>
+                  </Select.Popover>
+                </Select>
+              </div>
+              <div className="sm:col-span-12">
+                <Button
+                  type="submit"
+                  size="md"
+                  variant="primary"
+                  isDisabled={savingMeta || !editClanName.trim() || editSlug.trim().length < 2}
+                >
+                  {savingMeta ? '保存中…' : '保存名称 / 链接标识 / 平台'}
                 </Button>
               </div>
             </form>
@@ -392,6 +710,21 @@ export function AdminCenter({
               <Chip size="sm" variant="soft" color={config.clanId ? 'success' : 'warning'}>
                 {config.clanId ? '已绑定' : '未绑定'}
               </Chip>
+            </div>
+
+            <div className="rounded-lg border border-white/[0.06] bg-white/[0.02] px-3 py-2 text-[11.5px] text-slate-400">
+              <div className="flex items-center justify-between gap-2">
+                <span className="truncate font-mono-num text-slate-300">
+                  /?clan={config.slug}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleCopyClanLink(config.slug, config.clanName)}
+                  className="shrink-0 text-amber-300 hover:text-amber-200 cursor-pointer"
+                >
+                  复制分享链接
+                </button>
+              </div>
             </div>
 
             <div className="grid grid-cols-3 gap-2 border-t border-white/[0.07] pt-3">
@@ -424,16 +757,16 @@ export function AdminCenter({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sm font-bold text-slate-100">
               <RefreshCw className="h-4 w-4 text-amber-400" />
-              <span>数据同步</span>
+              <span>数据同步（{config.clanName}）</span>
             </div>
-            <span className="text-xs text-slate-400">每 5 分钟自动运行</span>
+            <span className="text-xs text-slate-400">每 5 分钟自动轮询全站战队</span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               size="md"
               variant="primary"
-              onPress={() => handleRunIncrementalSync(false)}
+              onPress={() => handleRunIncrementalSync(false, 'clan')}
               isDisabled={syncing}
             >
               <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
@@ -442,12 +775,23 @@ export function AdminCenter({
             <Button
               size="md"
               variant="secondary"
-              onPress={() => handleRunIncrementalSync(true)}
+              onPress={() => handleRunIncrementalSync(true, 'clan')}
               isDisabled={syncing}
             >
               <RotateCw className="h-3.5 w-3.5" />
-              强制刷新全员状态
+              强制刷新本队状态
             </Button>
+            {clans.length > 1 && (
+              <Button
+                size="md"
+                variant="secondary"
+                onPress={() => handleRunIncrementalSync(false, 'all')}
+                isDisabled={syncing}
+              >
+                <Globe className="h-3.5 w-3.5" />
+                同步全部战队
+              </Button>
+            )}
           </div>
 
           {(syncing || syncStatusMsg) && (
@@ -473,8 +817,8 @@ export function AdminCenter({
                     className="font-mono-num flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white/[0.025] px-3 py-2 text-[11.5px] text-slate-300"
                   >
                     <span className="truncate">
-                      [{r.triggerType}] 成员 {r.playersSynced} · 对局 {r.matchesFetched}/
-                      {r.matchesQueued} · {r.message}
+                      [{r.managedClanId === null ? '全站' : '本队'}/{r.triggerType}] 成员{' '}
+                      {r.playersSynced} · 对局 {r.matchesFetched}/{r.matchesQueued} · {r.message}
                     </span>
                     <span className="shrink-0 text-slate-500">{formatDateTime(r.finishedAt)}</span>
                   </div>
@@ -488,7 +832,7 @@ export function AdminCenter({
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2 text-sm font-bold text-slate-100">
               <UserPlus className="h-4 w-4 text-amber-400" />
-              <span>批量导入成员游戏 ID</span>
+              <span>批量导入成员至「{config.clanName}」</span>
             </div>
             <span className="text-xs text-slate-400">单次最多 30 人</span>
           </div>
@@ -498,7 +842,7 @@ export function AdminCenter({
               value={importText}
               onChange={(e) => setImportText(e.target.value)}
               rows={4}
-              placeholder={'每行一个 Steam 游戏 ID，可选逗号附带备注，例如：\nPlayerOne, 备注名\nPlayerTwo'}
+              placeholder={'每行一个游戏 ID，可选逗号附带备注，例如：\nPlayerOne, 备注名\nPlayerTwo'}
               className="font-mono-num w-full text-xs"
               fullWidth
             />
@@ -512,7 +856,7 @@ export function AdminCenter({
                 onPress={handleImportMembers}
                 isDisabled={importing || !importText.trim()}
               >
-                {importing ? '导入查询中…' : '导入并加入监控'}
+                {importing ? '导入查询中…' : '导入并加入本战队'}
               </Button>
             </div>
             {importSummary && (
@@ -522,11 +866,11 @@ export function AdminCenter({
             )}
           </div>
 
-          {/* Auto-discovered teammates from squad matches */}
+          {/* Auto-discovered teammates from squad matches (strictly scoped to current clan) */}
           <div className="border-t border-white/[0.07] pt-4">
             <div className="mb-2.5 flex items-center justify-between gap-2">
               <span className="text-xs font-bold text-slate-200">
-                车队对局自动发现的未录入队友 ({discovered.length})
+                本战队车队对局发现的未录入队友 ({discovered.length})
               </span>
               {discovered.length > 0 && (
                 <Button
@@ -544,7 +888,7 @@ export function AdminCenter({
 
             {discovered.length === 0 ? (
               <div className="text-xs text-slate-500">
-                暂无待确认的同排车友。完成对局同步后，与战队成员组排过的未录入玩家会出现在此处。
+                暂无待确认的同排车友。完成对局同步后，与本战队成员组排过的未录入玩家会出现在此处。
               </div>
             ) : (
               <div className="max-h-56 space-y-2 overflow-y-auto pr-1">
@@ -595,10 +939,14 @@ export function AdminCenter({
         </Card>
       </div>
 
-      {/* 3. THRESHOLDS + PRIVATE ADMIN-ONLY PROTECTED MEMO */}
+      {/* 3. PER-CLAN THRESHOLDS + PRIVATE ADMIN-ONLY PROTECTED MEMO */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         <Card className="bento-surface rounded-2xl p-5 lg:col-span-7">
-          <h3 className="mb-3 text-sm font-bold text-slate-100">活跃分级阈值与贡献分权重</h3>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-slate-100">
+              活跃分级阈值与贡献分权重（仅对「{config.clanName}」生效）
+            </h3>
+          </div>
           <form onSubmit={handleSaveConfig} className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             <div className="space-y-1">
               <Label className="text-xs text-slate-400">活跃上限（天）</Label>
@@ -668,7 +1016,7 @@ export function AdminCenter({
             </div>
             <div className="col-span-2 pt-1 sm:col-span-3">
               <Button type="submit" size="md" variant="primary" isDisabled={savingCfg}>
-                {savingCfg ? '保存中…' : '保存阈值与权重'}
+                {savingCfg ? '保存中…' : '保存本战队阈值与权重'}
               </Button>
             </div>
           </form>
@@ -684,7 +1032,7 @@ export function AdminCenter({
           </div>
           {protectedMembers.length === 0 ? (
             <p className="text-xs leading-relaxed text-slate-400">
-              暂无内部保护成员。点击任意成员打开详情抽屉，在底部私密区开启即可（前台不会展示任何标记）。
+              本战队暂无内部保护成员。点击任意成员打开详情抽屉，在底部私密区开启即可（前台不会展示任何标记）。
             </p>
           ) : (
             <div className="space-y-2">

@@ -1,31 +1,26 @@
 import type { ClanEventType, EventSeverity, SyncStepResult } from '../../shared/types';
 import type { WorkerEnv } from '../env';
+import {
+  getApiState,
+  makeClanEventDedupeKey,
+  saveApiRateLimit,
+  type ClanDbRow,
+} from './clans';
 import { getMapLabel, getModeLabel, toShanghaiDateString } from './maps';
 import {
   fetchClanInfo,
   fetchMatchDetail,
   fetchPlayersByIds,
   PubgApiError,
+  type ParsedMatch,
+  type ParsedParticipant,
   type RateLimitInfo,
 } from './pubg';
 import { evaluateComebackGap, isBattleRoyaleWinEligible, isValidActivityMatch } from './scoring';
 import { trickleRefreshMemberSeasonStats } from './seasons';
 
-interface ConfigRow {
-  clan_id: string;
-  clan_name: string;
-  clan_tag: string;
-  clan_level: number;
-  clan_member_count: number;
-  clan_synced_at: string | null;
-  shard: string;
-  warning_days_threshold: number;
-  rate_limit_limit: number;
-  rate_limit_remaining: number | null;
-  rate_limit_reset: number | null;
-}
-
-interface MemberRow {
+interface MemberSyncRow {
+  managed_clan_id: number;
   account_id: string;
   current_name: string;
   previous_names: string;
@@ -36,9 +31,17 @@ interface MemberRow {
   last_synced_at: string | null;
 }
 
-const MAX_PLAYER_BATCHES_PER_STEP = 2; // 20 players = 2 rate-limited calls (safe for 10 RPM)
-const MAX_MATCHES_PER_STEP = 12; // /matches is NOT rate-limited; 12 keeps CF Free CPU & subrequest cap safe
-const MATCH_CONCURRENCY = 4;
+export interface TrackedMemberMatchRef {
+  managed_clan_id: number;
+  account_id: string;
+  current_name: string;
+  last_match_at: string | null;
+  first_seen_at: string;
+}
+
+const MAX_PLAYER_BATCHES_PER_STEP = 1; // 10 players = 1 rate-limited call (safe for 10 RPM & CF Free 50-query cap)
+const MAX_MATCHES_PER_STEP = 6; // /matches is NOT rate-limited; 6 keeps CF Free 10ms CPU & D1 subrequest cap safe
+const MATCH_CONCURRENCY = 3;
 const PLAYER_REFRESH_COOLDOWN_MS = 10 * 60 * 1000; // 10 minutes
 const CLAN_REFRESH_COOLDOWN_MS = 30 * 60 * 1000; // 30 minutes
 
@@ -52,24 +55,12 @@ function safeJsonArray<T = string>(raw: string | null | undefined): T[] {
   }
 }
 
-export async function saveRateLimit(db: D1Database, rl: RateLimitInfo): Promise<void> {
-  if (rl.limit === null && rl.remaining === null && rl.reset === null) return;
-  await db
-    .prepare(
-      `UPDATE clan_config
-       SET rate_limit_limit = COALESCE(?, rate_limit_limit),
-           rate_limit_remaining = COALESCE(?, rate_limit_remaining),
-           rate_limit_reset = COALESCE(?, rate_limit_reset),
-           updated_at = ?
-       WHERE id = 1`
-    )
-    .bind(rl.limit, rl.remaining, rl.reset, new Date().toISOString())
-    .run();
-}
+export { saveApiRateLimit as saveRateLimit };
 
 export async function insertClanEvent(
   db: D1Database,
   ev: {
+    managedClanId: number;
     dedupeKey?: string;
     eventType: ClanEventType;
     severity: EventSeverity;
@@ -83,22 +74,26 @@ export async function insertClanEvent(
   }
 ): Promise<boolean> {
   const now = new Date().toISOString();
+  const scopedDedupeKey = ev.dedupeKey
+    ? makeClanEventDedupeKey(ev.managedClanId, ev.dedupeKey)
+    : null;
   const sql = ev.upsert
     ? `INSERT INTO clan_events
-        (dedupe_key, event_type, severity, account_id, actor_names, title, detail, meta_json, occurred_at, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        (managed_clan_id, dedupe_key, event_type, severity, account_id, actor_names, title, detail, meta_json, occurred_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(dedupe_key) DO UPDATE SET
          actor_names = excluded.actor_names,
          title = excluded.title,
          detail = excluded.detail,
          meta_json = excluded.meta_json`
     : `INSERT OR IGNORE INTO clan_events
-        (dedupe_key, event_type, severity, account_id, actor_names, title, detail, meta_json, occurred_at, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+        (managed_clan_id, dedupe_key, event_type, severity, account_id, actor_names, title, detail, meta_json, occurred_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
   const res = await db
     .prepare(sql)
     .bind(
-      ev.dedupeKey ?? null,
+      ev.managedClanId,
+      scopedDedupeKey,
       ev.eventType,
       ev.severity,
       ev.accountId ?? null,
@@ -116,48 +111,50 @@ export async function insertClanEvent(
 export async function refreshBoundClanIfNeeded(
   db: D1Database,
   apiKey: string,
-  config: ConfigRow,
+  clanRow: ClanDbRow,
   force = false
 ): Promise<{ eventsCreated: number; rateLimit: RateLimitInfo | null }> {
-  if (!config.clan_id) return { eventsCreated: 0, rateLimit: null };
-  const lastSyncMs = config.clan_synced_at ? new Date(config.clan_synced_at).getTime() : 0;
+  if (!clanRow.clan_id) return { eventsCreated: 0, rateLimit: null };
+  const lastSyncMs = clanRow.clan_synced_at ? new Date(clanRow.clan_synced_at).getTime() : 0;
   if (!force && Date.now() - lastSyncMs < CLAN_REFRESH_COOLDOWN_MS) {
     return { eventsCreated: 0, rateLimit: null };
   }
 
-  const { clan, rateLimit } = await fetchClanInfo(apiKey, config.shard || 'steam', config.clan_id);
-  await saveRateLimit(db, rateLimit);
+  const { clan, rateLimit } = await fetchClanInfo(apiKey, clanRow.shard || 'steam', clanRow.clan_id);
+  await saveApiRateLimit(db, rateLimit);
 
   const now = new Date().toISOString();
   let eventsCreated = 0;
 
-  if (config.clan_synced_at) {
-    if (config.clan_member_count > 0 && clan.clanMemberCount !== config.clan_member_count) {
-      const diff = clan.clanMemberCount - config.clan_member_count;
+  if (clanRow.clan_synced_at) {
+    if (clanRow.clan_member_count > 0 && clan.clanMemberCount !== clanRow.clan_member_count) {
+      const diff = clan.clanMemberCount - clanRow.clan_member_count;
       const added = await insertClanEvent(db, {
+        managedClanId: clanRow.id,
         dedupeKey: `clan-count-${clan.clanId}-${clan.clanMemberCount}-${now.slice(0, 13)}`,
         eventType: 'member_count_change',
         severity: diff > 0 ? 'info' : 'warning',
-        actorNames: [clan.clanName || config.clan_name],
+        actorNames: [clan.clanName || clanRow.clan_name],
         title:
           diff > 0
             ? `战队新增 ${diff} 名成员（待补录监控）`
             : `战队总人数减少 ${Math.abs(diff)} 人`,
-        detail: `官方战队人数：${config.clan_member_count} → ${clan.clanMemberCount} 人`,
-        meta: { oldCount: config.clan_member_count, newCount: clan.clanMemberCount, diff },
+        detail: `官方战队人数：${clanRow.clan_member_count} → ${clan.clanMemberCount} 人`,
+        meta: { oldCount: clanRow.clan_member_count, newCount: clan.clanMemberCount, diff },
         occurredAt: now,
       });
       if (added) eventsCreated++;
     }
-    if (config.clan_level > 0 && clan.clanLevel > config.clan_level) {
+    if (clanRow.clan_level > 0 && clan.clanLevel > clanRow.clan_level) {
       const added = await insertClanEvent(db, {
+        managedClanId: clanRow.id,
         dedupeKey: `clan-level-${clan.clanId}-${clan.clanLevel}`,
         eventType: 'clan_level_up',
         severity: 'celebration',
-        actorNames: [clan.clanName || config.clan_name],
+        actorNames: [clan.clanName || clanRow.clan_name],
         title: `战队升级至 Lv.${clan.clanLevel}`,
-        detail: `[${clan.clanTag}] ${clan.clanName} 战队等级提升：Lv.${config.clan_level} → Lv.${clan.clanLevel}`,
-        meta: { oldLevel: config.clan_level, newLevel: clan.clanLevel },
+        detail: `[${clan.clanTag}] ${clan.clanName} 战队等级提升：Lv.${clanRow.clan_level} → Lv.${clan.clanLevel}`,
+        meta: { oldLevel: clanRow.clan_level, newLevel: clan.clanLevel },
         occurredAt: now,
       });
       if (added) eventsCreated++;
@@ -166,30 +163,352 @@ export async function refreshBoundClanIfNeeded(
 
   await db
     .prepare(
-      `UPDATE clan_config
+      `UPDATE clans
        SET clan_name = ?, clan_tag = ?, clan_level = ?, clan_member_count = ?, clan_synced_at = ?, updated_at = ?
-       WHERE id = 1`
+       WHERE id = ?`
     )
-    .bind(clan.clanName, clan.clanTag, clan.clanLevel, clan.clanMemberCount, now, now)
+    .bind(clan.clanName, clan.clanTag, clan.clanLevel, clan.clanMemberCount, now, now, clanRow.id)
     .run();
 
   return { eventsCreated, rateLimit };
+}
+
+/**
+ * Ingest a single parsed PUBG match into `member_matches`, update `members.last_match_at`,
+ * and synthesize strictly per-clan Chicken Dinner events, Comeback events, and Discovered Teammates.
+ */
+export async function ingestParsedMatch(
+  db: D1Database,
+  parsed: ParsedMatch,
+  allMembers: TrackedMemberMatchRef[],
+  clanById: Map<number, ClanDbRow>
+): Promise<{ eventsCreated: number }> {
+  const nowIso = new Date().toISOString();
+  let eventsCreated = 0;
+
+  const validActivity = isValidActivityMatch(parsed.matchType, parsed.mapName);
+  const brWinEligible = validActivity && isBattleRoyaleWinEligible(parsed.matchType, parsed.gameMode);
+  const matchDate = toShanghaiDateString(parsed.createdAt);
+
+  // Index tracked members both globally by account_id and per managed_clan_id
+  const membersByAccount = new Map<string, TrackedMemberMatchRef[]>();
+  const membersByClan = new Map<number, Map<string, TrackedMemberMatchRef>>();
+  for (const m of allMembers) {
+    const accList = membersByAccount.get(m.account_id) ?? [];
+    accList.push(m);
+    membersByAccount.set(m.account_id, accList);
+
+    let cMap = membersByClan.get(m.managed_clan_id);
+    if (!cMap) {
+      cMap = new Map();
+      membersByClan.set(m.managed_clan_id, cMap);
+    }
+    cMap.set(m.account_id, m);
+  }
+
+  // Group match participants by rosterId
+  const byRoster = new Map<string, ParsedParticipant[]>();
+  for (const p of parsed.participants) {
+    const key = p.rosterId || p.accountId;
+    const list = byRoster.get(key) ?? [];
+    list.push(p);
+    byRoster.set(key, list);
+  }
+
+  const trackedParticipants = parsed.participants.filter((p) => membersByAccount.has(p.accountId));
+  let hasAnyClanSquad = false;
+
+  const batchStmts: D1PreparedStatement[] = [];
+  const comebackCandidates: Array<{
+    managedClanId: number;
+    accountId: string;
+    name: string;
+    firstSeenAt: string;
+    matchCreatedAt: string;
+    warningDaysThreshold: number;
+  }> = [];
+
+  // 1. Persist deduplicated player-match records & update per-clan member last_match_at
+  for (const p of trackedParticipants) {
+    const memberships = membersByAccount.get(p.accountId) ?? [];
+    const primaryMembership = memberships[0];
+    const primaryClanMembers = primaryMembership
+      ? membersByClan.get(primaryMembership.managed_clan_id)
+      : undefined;
+
+    const rosterPeers = byRoster.get(p.rosterId || p.accountId) ?? [p];
+    const primaryClanMates = primaryClanMembers
+      ? rosterPeers
+          .filter((peer) => peer.accountId !== p.accountId && primaryClanMembers.has(peer.accountId))
+          .map((peer) => primaryClanMembers.get(peer.accountId)?.current_name || peer.name)
+      : [];
+
+    const isPrimarySquad = primaryClanMates.length > 0;
+    if (isPrimarySquad) hasAnyClanSquad = true;
+
+    batchStmts.push(
+      db
+        .prepare(
+          `INSERT OR REPLACE INTO member_matches
+            (match_id, account_id, match_created_at, match_date, game_mode, match_type, map_name,
+             is_valid_activity, roster_id, clan_teammates, is_clan_squad, time_survived, kills, assists,
+             damage_dealt, win_place, won)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .bind(
+          parsed.matchId,
+          p.accountId,
+          parsed.createdAt,
+          matchDate,
+          parsed.gameMode,
+          parsed.matchType,
+          parsed.mapName,
+          validActivity ? 1 : 0,
+          p.rosterId,
+          JSON.stringify(primaryClanMates),
+          isPrimarySquad ? 1 : 0,
+          Math.round(p.timeSurvived),
+          p.kills,
+          p.assists,
+          Math.round(p.damageDealt),
+          p.winPlace,
+          brWinEligible && p.rosterWon ? 1 : 0
+        )
+    );
+
+    if (validActivity) {
+      const matchMs = new Date(parsed.createdAt).getTime();
+      for (const mRef of memberships) {
+        const prevLastMs = mRef.last_match_at ? new Date(mRef.last_match_at).getTime() : 0;
+        if (matchMs > prevLastMs) {
+          const clanRow = clanById.get(mRef.managed_clan_id);
+          const warningDays = clanRow?.warning_days_threshold ?? 10;
+          const candidateGap = evaluateComebackGap({
+            prevLastMatchAt: mRef.last_match_at,
+            newMatchAt: parsed.createdAt,
+            firstSeenAt: mRef.first_seen_at,
+            warningDaysThreshold: warningDays,
+          });
+          if (candidateGap !== null) {
+            comebackCandidates.push({
+              managedClanId: mRef.managed_clan_id,
+              accountId: p.accountId,
+              name: mRef.current_name || p.name,
+              firstSeenAt: mRef.first_seen_at,
+              matchCreatedAt: parsed.createdAt,
+              warningDaysThreshold: warningDays,
+            });
+          }
+          mRef.last_match_at = parsed.createdAt;
+          batchStmts.push(
+            db
+              .prepare(
+                `UPDATE members
+                 SET last_match_at = CASE WHEN last_match_at IS NULL OR last_match_at < ? THEN ? ELSE last_match_at END,
+                     updated_at = ?
+                 WHERE managed_clan_id = ? AND account_id = ?`
+              )
+              .bind(parsed.createdAt, parsed.createdAt, nowIso, mRef.managed_clan_id, p.accountId)
+          );
+        }
+      }
+    }
+  }
+
+  // 2. Strictly per-clan Chicken Dinner grouping & Discovered Teammates recording
+  const winningRostersByClan = new Map<number, Map<string, ParsedParticipant[]>>();
+
+  for (const [managedClanId, clanMemberMap] of membersByClan) {
+    const clanParticipants = parsed.participants.filter((p) => clanMemberMap.has(p.accountId));
+    if (clanParticipants.length === 0) continue;
+
+    // Deduplicate discovered peers per (managedClanId, peer.accountId) for this single match
+    const discoveredInMatch = new Map<string, { name: string; sampleMates: Set<string> }>();
+
+    for (const p of clanParticipants) {
+      const rosterPeers = byRoster.get(p.rosterId || p.accountId) ?? [p];
+      if (
+        rosterPeers.some(
+          (peer) => peer.accountId !== p.accountId && clanMemberMap.has(peer.accountId)
+        )
+      ) {
+        hasAnyClanSquad = true;
+      }
+
+      if (validActivity && brWinEligible && p.rosterWon && !parsed.isCustomMatch) {
+        let clanWins = winningRostersByClan.get(managedClanId);
+        if (!clanWins) {
+          clanWins = new Map();
+          winningRostersByClan.set(managedClanId, clanWins);
+        }
+        const rKey = p.rosterId || p.accountId;
+        const winners = clanWins.get(rKey) ?? [];
+        winners.push(p);
+        clanWins.set(rKey, winners);
+      }
+
+      // Record peers NOT in THIS managed clan into discovered_teammates scoped to THIS clan
+      if (validActivity && p.rosterId) {
+        const myName = clanMemberMap.get(p.accountId)?.current_name || p.name;
+        for (const peer of rosterPeers) {
+          if (clanMemberMap.has(peer.accountId) || !peer.accountId.startsWith('account.')) continue;
+          const entry = discoveredInMatch.get(peer.accountId) ?? {
+            name: peer.name,
+            sampleMates: new Set<string>(),
+          };
+          entry.name = peer.name || entry.name;
+          entry.sampleMates.add(myName);
+          discoveredInMatch.set(peer.accountId, entry);
+        }
+      }
+    }
+
+    for (const [peerAccountId, info] of discoveredInMatch) {
+      batchStmts.push(
+        db
+          .prepare(
+            `INSERT INTO discovered_teammates
+              (managed_clan_id, account_id, last_name, matches_with_clan, last_played_at, sample_clan_mates)
+             VALUES (?, ?, ?, 1, ?, ?)
+             ON CONFLICT(managed_clan_id, account_id) DO UPDATE SET
+               last_name = excluded.last_name,
+               matches_with_clan = discovered_teammates.matches_with_clan + 1,
+               last_played_at = MAX(discovered_teammates.last_played_at, excluded.last_played_at)`
+          )
+          .bind(
+            managedClanId,
+            peerAccountId,
+            info.name,
+            parsed.createdAt,
+            JSON.stringify(Array.from(info.sampleMates).slice(0, 3))
+          )
+      );
+    }
+  }
+
+  batchStmts.push(
+    db
+      .prepare(
+        `UPDATE matches
+         SET status = 'fetched', created_at = ?, duration = ?, game_mode = ?, match_type = ?, map_name = ?,
+             is_custom = ?, is_valid_activity = ?, clan_member_count = ?, clan_squad_match = ?,
+             fetched_at = ?, error_message = NULL
+         WHERE match_id = ?`
+      )
+      .bind(
+        parsed.createdAt,
+        parsed.duration,
+        parsed.gameMode,
+        parsed.matchType,
+        parsed.mapName,
+        parsed.isCustomMatch ? 1 : 0,
+        validActivity ? 1 : 0,
+        trackedParticipants.length,
+        hasAnyClanSquad ? 1 : 0,
+        nowIso,
+        parsed.matchId
+      )
+  );
+
+  if (batchStmts.length > 0) {
+    await db.batch(batchStmts);
+  }
+
+  // 3. Emit strictly per-clan Chicken Dinner events
+  for (const [managedClanId, clanWins] of winningRostersByClan) {
+    const clanMemberMap = membersByClan.get(managedClanId);
+    for (const [rKey, winners] of clanWins) {
+      const names = winners.map((w) => clanMemberMap?.get(w.accountId)?.current_name || w.name);
+      const totalKills = winners.reduce((acc, w) => acc + w.kills, 0);
+      const totalDmg = Math.round(winners.reduce((acc, w) => acc + w.damageDealt, 0));
+      const mapLabel = getMapLabel(parsed.mapName);
+      const isSquadWin = winners.length >= 2;
+      const modeLabel = getModeLabel(parsed.gameMode);
+      const added = await insertClanEvent(db, {
+        managedClanId,
+        dedupeKey: `win-${parsed.matchId}-${rKey}`,
+        eventType: 'chicken_dinner',
+        severity: 'celebration',
+        accountId: winners[0]?.accountId ?? null,
+        actorNames: names,
+        title: isSquadWin ? `${names.join(' / ')} 战队车队吃鸡！` : `${names[0]} 成功吃鸡！`,
+        detail: `${mapLabel} · ${modeLabel}${parsed.matchType === 'competitive' ? ' 竞技' : ''} · 合计 ${totalKills} 杀 / ${totalDmg} 伤害`,
+        meta: {
+          matchId: parsed.matchId,
+          mapName: parsed.mapName,
+          mapLabel,
+          gameMode: parsed.gameMode,
+          matchType: parsed.matchType,
+          kills: totalKills,
+          damage: totalDmg,
+          isSquadWin,
+        },
+        occurredAt: parsed.createdAt,
+        upsert: true,
+      });
+      if (added) eventsCreated++;
+    }
+  }
+
+  // 4. Emit strictly per-clan Comeback events verified against preceding member_matches
+  for (const cb of comebackCandidates) {
+    const truePrev = await db
+      .prepare(
+        `SELECT MAX(match_created_at) as prev_at
+         FROM member_matches
+         WHERE account_id = ? AND is_valid_activity = 1 AND match_created_at < ?`
+      )
+      .bind(cb.accountId, cb.matchCreatedAt)
+      .first<{ prev_at: string | null }>();
+    const verifiedGap = evaluateComebackGap({
+      prevLastMatchAt: truePrev?.prev_at ?? null,
+      newMatchAt: cb.matchCreatedAt,
+      firstSeenAt: cb.firstSeenAt,
+      warningDaysThreshold: cb.warningDaysThreshold,
+    });
+    if (verifiedGap === null) continue;
+
+    const added = await insertClanEvent(db, {
+      managedClanId: cb.managedClanId,
+      dedupeKey: `comeback-${cb.accountId}-${matchDate}`,
+      eventType: 'comeback',
+      severity: 'info',
+      accountId: cb.accountId,
+      actorNames: [cb.name],
+      title: `${cb.name} 时隔 ${verifiedGap} 天回归开局`,
+      detail: `在 ${getMapLabel(parsed.mapName)} (${getModeLabel(parsed.gameMode)}) 恢复活跃`,
+      meta: { gapDays: verifiedGap, matchId: parsed.matchId },
+      occurredAt: cb.matchCreatedAt,
+    });
+    if (added) eventsCreated++;
+  }
+
+  return { eventsCreated };
 }
 
 export async function runSyncStep(
   db: D1Database,
   env: WorkerEnv,
   triggerType: 'cron' | 'manual',
-  options?: { forcePlayers?: boolean; targetAccountIds?: string[]; skipClanRefresh?: boolean }
+  options?: {
+    managedClanId?: number;
+    forcePlayers?: boolean;
+    targetAccountIds?: string[];
+    skipClanRefresh?: boolean;
+  }
 ): Promise<SyncStepResult> {
   const startedAt = new Date().toISOString();
   const apiKey = env.PUBG_API_KEY?.trim();
 
-  const config = await db
-    .prepare('SELECT * FROM clan_config WHERE id = 1')
-    .first<ConfigRow>();
+  const [apiState, allClansRes] = await Promise.all([
+    getApiState(db),
+    db.prepare('SELECT * FROM clans ORDER BY is_default DESC, sort_order ASC, id ASC').all<ClanDbRow>(),
+  ]);
 
-  if (!config) {
+  const allClans = allClansRes.results ?? [];
+  const clanById = new Map(allClans.map((c) => [c.id, c]));
+
+  if (allClans.length === 0) {
     return {
       status: 'error',
       playersSynced: 0,
@@ -200,19 +519,36 @@ export async function runSyncStep(
       staleMembersRemaining: 0,
       rateLimitRemaining: null,
       rateLimitReset: null,
-      message: '未初始化 clan_config 表',
+      message: '尚未初始化任何战队',
     };
   }
 
-  const shard = config.shard || env.DEFAULT_SHARD || 'steam';
+  const scopedClanId = options?.managedClanId;
+  const scopedClan = scopedClanId !== undefined ? clanById.get(scopedClanId) : undefined;
+  if (scopedClanId !== undefined && !scopedClan) {
+    return {
+      status: 'error',
+      playersSynced: 0,
+      matchesQueued: 0,
+      matchesFetched: 0,
+      eventsCreated: 0,
+      pendingMatchesRemaining: 0,
+      staleMembersRemaining: 0,
+      rateLimitRemaining: apiState.rate_limit_remaining,
+      rateLimitReset: apiState.rate_limit_reset,
+      message: '指定的战队不存在',
+    };
+  }
+
+  const defaultShard = scopedClan?.shard || allClans[0]?.shard || env.DEFAULT_SHARD || 'steam';
   let playersSynced = 0;
   let matchesQueued = 0;
   let matchesFetched = 0;
   let eventsCreated = 0;
   let lastRl: RateLimitInfo = {
-    limit: config.rate_limit_limit,
-    remaining: config.rate_limit_remaining,
-    reset: config.rate_limit_reset,
+    limit: apiState.rate_limit_limit,
+    remaining: apiState.rate_limit_remaining,
+    reset: apiState.rate_limit_reset,
   };
   let status: SyncStepResult['status'] = 'ok';
   let message = '增量同步完成';
@@ -227,57 +563,153 @@ export async function runSyncStep(
   const priorityMatchIds: string[] = [];
 
   try {
-    // 1. Refresh bound clan metadata if due and we have API key + quota
+    // 1. Refresh bound clan metadata if due (in global mode, refresh at most 1 stalest bound clan per step)
     if (apiKey && !isRateLimitedNow && !options?.skipClanRefresh) {
-      try {
-        const clanRes = await refreshBoundClanIfNeeded(db, apiKey, config, false);
-        eventsCreated += clanRes.eventsCreated;
-        if (clanRes.rateLimit) lastRl = clanRes.rateLimit;
-      } catch (err) {
-        if (err instanceof PubgApiError && err.status === 429) {
-          await saveRateLimit(db, err.rateLimit);
-          lastRl = err.rateLimit;
-          status = 'rate_limited';
-          message = '触发 PUBG 10 RPM 限流，已暂停玩家轮询并优先解析已有对局队列';
+      const clanCooldownCutoff = new Date(Date.now() - CLAN_REFRESH_COOLDOWN_MS).toISOString();
+      const clanToRefresh = scopedClan
+        ? scopedClan
+        : allClans
+            .filter(
+              (c) =>
+                Boolean(c.clan_id) &&
+                (!c.clan_synced_at || c.clan_synced_at < clanCooldownCutoff)
+            )
+            .sort((a, b) => (a.clan_synced_at || '').localeCompare(b.clan_synced_at || ''))[0];
+
+      if (clanToRefresh) {
+        try {
+          const clanRes = await refreshBoundClanIfNeeded(db, apiKey, clanToRefresh, false);
+          eventsCreated += clanRes.eventsCreated;
+          if (clanRes.rateLimit) lastRl = clanRes.rateLimit;
+        } catch (err) {
+          if (err instanceof PubgApiError && err.status === 429) {
+            await saveApiRateLimit(db, err.rateLimit);
+            lastRl = err.rateLimit;
+            status = 'rate_limited';
+            message = '触发 PUBG 10 RPM 限流，已暂停玩家轮询并优先解析已有对局队列';
+          }
         }
       }
     }
 
-    // 2. Sync targeted members (on adopt) or up to 20 oldest-synced members (2 API calls max)
+    // 2. Sync targeted members (on adopt) or up to 10 oldest-synced distinct players on one shard
     const cooldownCutoff = new Date(Date.now() - PLAYER_REFRESH_COOLDOWN_MS).toISOString();
     const targetIds = options?.targetAccountIds?.filter(Boolean).slice(0, 10) ?? [];
+
     if (apiKey && status !== 'rate_limited' && !isRateLimitedNow) {
-      const staleQuery =
-        targetIds.length > 0
-          ? db
+      let batchShard = defaultShard;
+      let batchAccountIds: string[] = [];
+
+      if (targetIds.length > 0) {
+        batchAccountIds = targetIds;
+      } else if (scopedClan) {
+        batchShard = scopedClan.shard || env.DEFAULT_SHARD || 'steam';
+        const rows = (
+          options?.forcePlayers
+            ? await db
+                .prepare(
+                  `SELECT account_id
+                   FROM members
+                   WHERE managed_clan_id = ?
+                   ORDER BY COALESCE(last_synced_at, '') ASC
+                   LIMIT ?`
+                )
+                .bind(scopedClan.id, MAX_PLAYER_BATCHES_PER_STEP * 10)
+                .all<{ account_id: string }>()
+            : await db
+                .prepare(
+                  `SELECT account_id
+                   FROM members
+                   WHERE managed_clan_id = ?
+                     AND (last_synced_at IS NULL OR last_synced_at < ?)
+                   ORDER BY COALESCE(last_synced_at, '') ASC
+                   LIMIT ?`
+                )
+                .bind(scopedClan.id, cooldownCutoff, MAX_PLAYER_BATCHES_PER_STEP * 10)
+                .all<{ account_id: string }>()
+        ).results ?? [];
+        batchAccountIds = rows.map((r) => r.account_id);
+      } else {
+        // Global sync: pick shard of stalest member first, then up to 10 distinct accounts on that shard
+        const stalestRow = options?.forcePlayers
+          ? await db
               .prepare(
-                `SELECT account_id, current_name, previous_names, clan_id, clan_status, ban_type, last_match_at, last_synced_at
-                 FROM members
-                 WHERE account_id IN (${targetIds.map(() => '?').join(',')})`
+                `SELECT c.shard
+                 FROM members m
+                 INNER JOIN clans c ON c.id = m.managed_clan_id
+                 ORDER BY COALESCE(m.last_synced_at, '') ASC
+                 LIMIT 1`
               )
-              .bind(...targetIds)
-          : options?.forcePlayers
-            ? db
-                .prepare(
-                  `SELECT account_id, current_name, previous_names, clan_id, clan_status, ban_type, last_match_at, last_synced_at
-                   FROM members
-                   ORDER BY COALESCE(last_synced_at, '') ASC
-                   LIMIT ?`
-                )
-                .bind(MAX_PLAYER_BATCHES_PER_STEP * 10)
-            : db
-                .prepare(
-                  `SELECT account_id, current_name, previous_names, clan_id, clan_status, ban_type, last_match_at, last_synced_at
-                   FROM members
-                   WHERE last_synced_at IS NULL OR last_synced_at < ?
-                   ORDER BY COALESCE(last_synced_at, '') ASC
-                   LIMIT ?`
-                )
-                .bind(cooldownCutoff, MAX_PLAYER_BATCHES_PER_STEP * 10);
+              .first<{ shard: string }>()
+          : await db
+              .prepare(
+                `SELECT c.shard
+                 FROM members m
+                 INNER JOIN clans c ON c.id = m.managed_clan_id
+                 WHERE m.last_synced_at IS NULL OR m.last_synced_at < ?
+                 ORDER BY COALESCE(m.last_synced_at, '') ASC
+                 LIMIT 1`
+              )
+              .bind(cooldownCutoff)
+              .first<{ shard: string }>();
 
-      const staleRows = (await staleQuery.all<MemberRow>()).results ?? [];
+        if (stalestRow) {
+          batchShard = stalestRow.shard || env.DEFAULT_SHARD || 'steam';
+          const rows = (
+            options?.forcePlayers
+              ? await db
+                  .prepare(
+                    `SELECT m.account_id
+                     FROM members m
+                     INNER JOIN clans c ON c.id = m.managed_clan_id
+                     WHERE c.shard = ?
+                     GROUP BY m.account_id
+                     ORDER BY MIN(COALESCE(m.last_synced_at, '')) ASC
+                     LIMIT ?`
+                  )
+                  .bind(batchShard, MAX_PLAYER_BATCHES_PER_STEP * 10)
+                  .all<{ account_id: string }>()
+              : await db
+                  .prepare(
+                    `SELECT m.account_id
+                     FROM members m
+                     INNER JOIN clans c ON c.id = m.managed_clan_id
+                     WHERE c.shard = ?
+                       AND (m.last_synced_at IS NULL OR m.last_synced_at < ?)
+                     GROUP BY m.account_id
+                     ORDER BY MIN(COALESCE(m.last_synced_at, '')) ASC
+                     LIMIT ?`
+                  )
+                  .bind(batchShard, cooldownCutoff, MAX_PLAYER_BATCHES_PER_STEP * 10)
+                  .all<{ account_id: string }>()
+          ).results ?? [];
+          batchAccountIds = rows.map((r) => r.account_id);
+        }
+      }
 
-      for (let i = 0; i < staleRows.length; i += 10) {
+      if (batchAccountIds.length > 0) {
+        // Load all membership rows on this shard for the selected account_ids (so 1 API call updates all clans!)
+        const placeholders = batchAccountIds.map(() => '?').join(',');
+        const memberRows = (
+          await db
+            .prepare(
+              `SELECT m.managed_clan_id, m.account_id, m.current_name, m.previous_names,
+                      m.clan_id, m.clan_status, m.ban_type, m.last_match_at, m.last_synced_at
+               FROM members m
+               INNER JOIN clans c ON c.id = m.managed_clan_id
+               WHERE c.shard = ? AND m.account_id IN (${placeholders})`
+            )
+            .bind(batchShard, ...batchAccountIds)
+            .all<MemberSyncRow>()
+        ).results ?? [];
+
+        const rowsByAccount = new Map<string, MemberSyncRow[]>();
+        for (const r of memberRows) {
+          const list = rowsByAccount.get(r.account_id) ?? [];
+          list.push(r);
+          rowsByAccount.set(r.account_id, list);
+        }
+
         if (
           targetIds.length === 0 &&
           lastRl.remaining !== null &&
@@ -287,180 +719,198 @@ export async function runSyncStep(
         ) {
           status = 'partial';
           message = 'API 配额接近上限，已保留余量，下个周期自动继续';
-          break;
-        }
-        const batch = staleRows.slice(i, i + 10);
-        const byId = new Map(batch.map((m) => [m.account_id, m]));
-        try {
-          const { players, rateLimit } = await fetchPlayersByIds(
-            apiKey,
-            shard,
-            batch.map((m) => m.account_id)
-          );
-          await saveRateLimit(db, rateLimit);
-          lastRl = rateLimit;
+        } else {
+          try {
+            const { players, rateLimit } = await fetchPlayersByIds(
+              apiKey,
+              batchShard,
+              batchAccountIds
+            );
+            await saveApiRateLimit(db, rateLimit);
+            lastRl = rateLimit;
 
-          const nowIso = new Date().toISOString();
-          const returnedIds = new Set<string>();
+            const nowIso = new Date().toISOString();
+            const returnedIds = new Set<string>();
 
-          for (const p of players) {
-            returnedIds.add(p.accountId);
-            const prev = byId.get(p.accountId);
-            if (!prev) continue;
-            playersSynced++;
+            for (const p of players) {
+              returnedIds.add(p.accountId);
+              const memberships = rowsByAccount.get(p.accountId);
+              if (!memberships || memberships.length === 0) continue;
+              playersSynced++;
 
-            const prevNames = safeJsonArray<string>(prev.previous_names);
-            let nextPrevNames = prevNames;
-            if (prev.current_name && p.name && prev.current_name !== p.name) {
-              nextPrevNames = Array.from(new Set([...prevNames, prev.current_name]));
-              const added = await insertClanEvent(db, {
-                dedupeKey: `rename-${p.accountId}-${prev.current_name}-${p.name}`,
-                eventType: 'renamed',
-                severity: 'warning',
-                accountId: p.accountId,
-                actorNames: [p.name],
-                title: `成员修改了游戏 ID`,
-                detail: `${prev.current_name} → ${p.name}`,
-                meta: { oldName: prev.current_name, newName: p.name },
-                occurredAt: nowIso,
-              });
-              if (added) eventsCreated++;
-            }
+              let anyFirstSync = false;
 
-            const boundClan = config.clan_id;
-            const nextClanStatus = boundClan
-              ? p.clanId === boundClan
-                ? 'in_clan'
-                : 'left'
-              : p.clanId
-                ? 'in_clan'
-                : 'unknown';
+              for (const prev of memberships) {
+                if (!prev.last_synced_at) anyFirstSync = true;
+                const clanRow = clanById.get(prev.managed_clan_id);
+                const boundClan = clanRow?.clan_id ?? '';
+                const clanTag = clanRow?.clan_tag ?? '';
 
-            if (boundClan && prev.last_synced_at) {
-              if (prev.clan_status === 'in_clan' && nextClanStatus === 'left') {
-                const added = await insertClanEvent(db, {
-                  dedupeKey: `left-${p.accountId}-${p.clanId || 'none'}-${nowIso.slice(0, 10)}`,
-                  eventType: 'left_clan',
-                  severity: 'critical',
-                  accountId: p.accountId,
-                  actorNames: [p.name],
-                  title: `检测到成员已退出${config.clan_tag ? ` ${config.clan_tag} ` : '本'}战队`,
-                  detail: p.clanId
-                    ? `原战队 ${boundClan} → 当前已加入其他战队 (${p.clanId})`
-                    : `成员当前 clanId 已为空`,
-                  meta: { oldClanId: prev.clan_id, newClanId: p.clanId },
-                  occurredAt: nowIso,
+                const prevNames = safeJsonArray<string>(prev.previous_names);
+                let nextPrevNames = prevNames;
+                if (prev.current_name && p.name && prev.current_name !== p.name) {
+                  nextPrevNames = Array.from(new Set([...prevNames, prev.current_name]));
+                  const added = await insertClanEvent(db, {
+                    managedClanId: prev.managed_clan_id,
+                    dedupeKey: `rename-${p.accountId}-${prev.current_name}-${p.name}`,
+                    eventType: 'renamed',
+                    severity: 'warning',
+                    accountId: p.accountId,
+                    actorNames: [p.name],
+                    title: `成员修改了游戏 ID`,
+                    detail: `${prev.current_name} → ${p.name}`,
+                    meta: { oldName: prev.current_name, newName: p.name },
+                    occurredAt: nowIso,
+                  });
+                  if (added) eventsCreated++;
+                }
+
+                const nextClanStatus = boundClan
+                  ? p.clanId === boundClan
+                    ? 'in_clan'
+                    : 'left'
+                  : p.clanId
+                    ? 'in_clan'
+                    : 'unknown';
+
+                if (boundClan && prev.last_synced_at) {
+                  if (prev.clan_status === 'in_clan' && nextClanStatus === 'left') {
+                    const added = await insertClanEvent(db, {
+                      managedClanId: prev.managed_clan_id,
+                      dedupeKey: `left-${p.accountId}-${p.clanId || 'none'}-${nowIso.slice(0, 10)}`,
+                      eventType: 'left_clan',
+                      severity: 'critical',
+                      accountId: p.accountId,
+                      actorNames: [p.name],
+                      title: `检测到成员已退出${clanTag ? ` ${clanTag} ` : '本'}战队`,
+                      detail: p.clanId
+                        ? `原战队 ${boundClan} → 当前已加入其他战队 (${p.clanId})`
+                        : `成员当前 clanId 已为空`,
+                      meta: { oldClanId: prev.clan_id, newClanId: p.clanId },
+                      occurredAt: nowIso,
+                    });
+                    if (added) eventsCreated++;
+                  } else if (prev.clan_status === 'left' && nextClanStatus === 'in_clan') {
+                    const added = await insertClanEvent(db, {
+                      managedClanId: prev.managed_clan_id,
+                      dedupeKey: `joined-${p.accountId}-${boundClan}-${nowIso.slice(0, 10)}`,
+                      eventType: 'joined_clan',
+                      severity: 'info',
+                      accountId: p.accountId,
+                      actorNames: [p.name],
+                      title: `成员重新加入${clanTag ? ` ${clanTag} ` : '本'}战队`,
+                      detail: `${p.name} 当前已归属本战队 (${boundClan})`,
+                      meta: { clanId: p.clanId },
+                      occurredAt: nowIso,
+                    });
+                    if (added) eventsCreated++;
+                  }
+                }
+
+                if (prev.last_synced_at && prev.ban_type !== p.banType) {
+                  const isBanned = p.banType !== 'Innocent';
+                  const added = await insertClanEvent(db, {
+                    managedClanId: prev.managed_clan_id,
+                    dedupeKey: `ban-${p.accountId}-${p.banType}-${nowIso.slice(0, 10)}`,
+                    eventType: isBanned ? 'banned' : 'unbanned',
+                    severity: isBanned ? 'critical' : 'info',
+                    accountId: p.accountId,
+                    actorNames: [p.name],
+                    title: isBanned ? `账号触发封禁状态 (${p.banType})` : `账号封禁状态已解除`,
+                    detail: `banType: ${prev.ban_type} → ${p.banType}`,
+                    meta: { oldBanType: prev.ban_type, newBanType: p.banType },
+                    occurredAt: nowIso,
+                  });
+                  if (added) eventsCreated++;
+                }
+
+                await db
+                  .prepare(
+                    `UPDATE members
+                     SET current_name = ?, previous_names = ?, clan_id = ?, clan_status = ?, ban_type = ?,
+                         last_match_id = COALESCE(?, last_match_id),
+                         last_synced_at = ?, last_sync_error = NULL, updated_at = ?
+                     WHERE managed_clan_id = ? AND account_id = ?`
+                  )
+                  .bind(
+                    p.name || prev.current_name,
+                    JSON.stringify(nextPrevNames),
+                    p.clanId,
+                    nextClanStatus,
+                    p.banType,
+                    p.matchIds[0] ?? null,
+                    nowIso,
+                    nowIso,
+                    prev.managed_clan_id,
+                    p.accountId
+                  )
+                  .run();
+              }
+
+              // Queue recent matches with newest-first priority (index 0 => 100)
+              const queueSourceClanId = scopedClan?.id ?? memberships[0].managed_clan_id;
+              const toQueue = p.matchIds.slice(0, 30);
+              if (targetIds.length > 0) {
+                for (const mid of toQueue.slice(0, MAX_MATCHES_PER_STEP)) {
+                  if (!priorityMatchIds.includes(mid)) priorityMatchIds.push(mid);
+                }
+              }
+              if (toQueue.length > 0) {
+                const stmts = toQueue.map((mid, idx) => {
+                  const prio = idx === 0 ? 100 : idx < 5 ? 60 : 20;
+                  return anyFirstSync
+                    ? db
+                        .prepare(
+                          `INSERT INTO matches (match_id, shard, status, priority, discovered_at, source_clan_id)
+                           VALUES (?, ?, 'pending', ?, ?, ?)
+                           ON CONFLICT(match_id) DO UPDATE SET
+                             status = 'pending',
+                             priority = MAX(matches.priority, excluded.priority),
+                             discovered_at = excluded.discovered_at,
+                             source_clan_id = excluded.source_clan_id`
+                        )
+                        .bind(mid, batchShard, prio, nowIso, queueSourceClanId)
+                    : db
+                        .prepare(
+                          `INSERT INTO matches (match_id, shard, status, priority, discovered_at, source_clan_id)
+                           VALUES (?, ?, 'pending', ?, ?, ?)
+                           ON CONFLICT(match_id) DO UPDATE SET
+                             priority = MAX(matches.priority, excluded.priority),
+                             source_clan_id = COALESCE(matches.source_clan_id, excluded.source_clan_id)`
+                        )
+                        .bind(mid, batchShard, prio, nowIso, queueSourceClanId);
                 });
-                if (added) eventsCreated++;
-              } else if (prev.clan_status === 'left' && nextClanStatus === 'in_clan') {
-                const added = await insertClanEvent(db, {
-                  dedupeKey: `joined-${p.accountId}-${boundClan}-${nowIso.slice(0, 10)}`,
-                  eventType: 'joined_clan',
-                  severity: 'info',
-                  accountId: p.accountId,
-                  actorNames: [p.name],
-                  title: `成员重新加入${config.clan_tag ? ` ${config.clan_tag} ` : '本'}战队`,
-                  detail: `${p.name} 当前已归属本战队 (${boundClan})`,
-                  meta: { clanId: p.clanId },
-                  occurredAt: nowIso,
-                });
-                if (added) eventsCreated++;
+                const results = await db.batch(stmts);
+                for (const r of results) {
+                  if ((r.meta?.changes ?? 0) > 0) matchesQueued++;
+                }
               }
             }
 
-            if (prev.last_synced_at && prev.ban_type !== p.banType) {
-              const isBanned = p.banType !== 'Innocent';
-              const added = await insertClanEvent(db, {
-                dedupeKey: `ban-${p.accountId}-${p.banType}-${nowIso.slice(0, 10)}`,
-                eventType: isBanned ? 'banned' : 'unbanned',
-                severity: isBanned ? 'critical' : 'info',
-                accountId: p.accountId,
-                actorNames: [p.name],
-                title: isBanned ? `账号触发封禁状态 (${p.banType})` : `账号封禁状态已解除`,
-                detail: `banType: ${prev.ban_type} → ${p.banType}`,
-                meta: { oldBanType: prev.ban_type, newBanType: p.banType },
-                occurredAt: nowIso,
-              });
-              if (added) eventsCreated++;
-            }
-
-            await db
-              .prepare(
-                `UPDATE members
-                 SET current_name = ?, previous_names = ?, clan_id = ?, clan_status = ?, ban_type = ?,
-                     last_match_id = COALESCE(?, last_match_id),
-                     last_synced_at = ?, last_sync_error = NULL, updated_at = ?
-                 WHERE account_id = ?`
-              )
-              .bind(
-                p.name || prev.current_name,
-                JSON.stringify(nextPrevNames),
-                p.clanId,
-                nextClanStatus,
-                p.banType,
-                p.matchIds[0] ?? null,
-                nowIso,
-                nowIso,
-                p.accountId
-              )
-              .run();
-
-            // Queue recent matches with newest-first priority (index 0 => 100!)
-            // On a member's first-ever sync, re-queue already-fetched overlapping matches so clan squad links backfill automatically.
-            const isFirstSync = !prev.last_synced_at;
-            const toQueue = p.matchIds.slice(0, 30);
-            if (targetIds.length > 0) {
-              for (const mid of toQueue.slice(0, MAX_MATCHES_PER_STEP)) {
-                if (!priorityMatchIds.includes(mid)) priorityMatchIds.push(mid);
+            // Mark missing IDs as synced with note so they don't starve queue
+            for (const accId of batchAccountIds) {
+              if (!returnedIds.has(accId)) {
+                const memberships = rowsByAccount.get(accId) ?? [];
+                for (const prev of memberships) {
+                  await db
+                    .prepare(
+                      'UPDATE members SET last_synced_at = ?, last_sync_error = ?, updated_at = ? WHERE managed_clan_id = ? AND account_id = ?'
+                    )
+                    .bind(nowIso, 'PUBG 未返回该账号', nowIso, prev.managed_clan_id, accId)
+                    .run();
+                }
               }
             }
-            if (toQueue.length > 0) {
-              const stmts = toQueue.map((mid, idx) => {
-                const prio = idx === 0 ? 100 : idx < 5 ? 60 : 20;
-                return isFirstSync
-                  ? db
-                      .prepare(
-                        `INSERT INTO matches (match_id, shard, status, priority, discovered_at)
-                         VALUES (?, ?, 'pending', ?, ?)
-                         ON CONFLICT(match_id) DO UPDATE SET
-                           status = 'pending',
-                           priority = MAX(matches.priority, excluded.priority),
-                           discovered_at = excluded.discovered_at`
-                      )
-                      .bind(mid, shard, prio, nowIso)
-                  : db
-                      .prepare(
-                        `INSERT INTO matches (match_id, shard, status, priority, discovered_at)
-                         VALUES (?, ?, 'pending', ?, ?)
-                         ON CONFLICT(match_id) DO UPDATE SET priority = MAX(matches.priority, excluded.priority)`
-                      )
-                      .bind(mid, shard, prio, nowIso);
-              });
-              const results = await db.batch(stmts);
-              for (const r of results) {
-                if ((r.meta?.changes ?? 0) > 0) matchesQueued++;
-              }
+          } catch (err) {
+            if (err instanceof PubgApiError && err.status === 429) {
+              await saveApiRateLimit(db, err.rateLimit);
+              lastRl = err.rateLimit;
+              status = 'rate_limited';
+              message = '已达到 10 RPM 限流，等待下分钟自动恢复';
+            } else {
+              throw err;
             }
           }
-
-          // Mark missing IDs as synced with note so they don't starve queue
-          for (const m of batch) {
-            if (!returnedIds.has(m.account_id)) {
-              await db
-                .prepare('UPDATE members SET last_synced_at = ?, last_sync_error = ?, updated_at = ? WHERE account_id = ?')
-                .bind(nowIso, 'PUBG 未返回该账号', nowIso, m.account_id)
-                .run();
-            }
-          }
-        } catch (err) {
-          if (err instanceof PubgApiError && err.status === 429) {
-            await saveRateLimit(db, err.rateLimit);
-            lastRl = err.rateLimit;
-            status = 'rate_limited';
-            message = '已达到 10 RPM 限流，等待下分钟自动恢复';
-            break;
-          }
-          throw err;
         }
       }
     } else if (!apiKey) {
@@ -471,7 +921,7 @@ export async function runSyncStep(
       message = '限流冷却中，优先消化不限流的对局队列';
     }
 
-    // 3. Pop up to 12 pending matches & fetch /matches/{id} (NOT rate-limited!)
+    // 3. Pop pending matches & fetch /matches/{id} (NOT rate-limited!)
     let pendingMatches: Array<{ match_id: string; shard: string }> = [];
     if (priorityMatchIds.length > 0) {
       const targetIdsSlice = priorityMatchIds.slice(0, MAX_MATCHES_PER_STEP);
@@ -493,38 +943,46 @@ export async function runSyncStep(
     } else if (targetIds.length === 0) {
       pendingMatches =
         (
-          await db
-            .prepare(
-              `SELECT match_id, shard FROM matches
-               WHERE status = 'pending' AND retry_count < 3
-               ORDER BY priority DESC, discovered_at DESC
-               LIMIT ?`
-            )
-            .bind(MAX_MATCHES_PER_STEP)
-            .all<{ match_id: string; shard: string }>()
+          scopedClan
+            ? await db
+                .prepare(
+                  `SELECT match_id, shard FROM matches
+                   WHERE status = 'pending' AND retry_count < 3
+                     AND (source_clan_id = ? OR source_clan_id IS NULL)
+                   ORDER BY priority DESC, discovered_at DESC
+                   LIMIT ?`
+                )
+                .bind(scopedClan.id, MAX_MATCHES_PER_STEP)
+                .all<{ match_id: string; shard: string }>()
+            : await db
+                .prepare(
+                  `SELECT match_id, shard FROM matches
+                   WHERE status = 'pending' AND retry_count < 3
+                   ORDER BY priority DESC, discovered_at DESC
+                   LIMIT ?`
+                )
+                .bind(MAX_MATCHES_PER_STEP)
+                .all<{ match_id: string; shard: string }>()
         ).results ?? [];
     }
 
     if (pendingMatches.length > 0) {
-      // Load tracked members map once for O(1) lookup during match parsing
-      const allMembers = (
-        await db
-          .prepare('SELECT account_id, current_name, last_match_at, first_seen_at FROM members')
-          .all<{
-            account_id: string;
-            current_name: string;
-            last_match_at: string | null;
-            first_seen_at: string;
-          }>()
-      ).results ?? [];
-      const memberMap = new Map(allMembers.map((m) => [m.account_id, m]));
+      // Load all tracked members once across all clans so each fetched match benefits every clan strictly isolated
+      const allMembers =
+        (
+          await db
+            .prepare(
+              'SELECT managed_clan_id, account_id, current_name, last_match_at, first_seen_at FROM members'
+            )
+            .all<TrackedMemberMatchRef>()
+        ).results ?? [];
 
       for (let i = 0; i < pendingMatches.length; i += MATCH_CONCURRENCY) {
         const chunk = pendingMatches.slice(i, i + MATCH_CONCURRENCY);
         const fetchedResults = await Promise.all(
           chunk.map(async (item) => {
             try {
-              const parsed = await fetchMatchDetail(item.shard || shard, item.match_id);
+              const parsed = await fetchMatchDetail(item.shard || defaultShard, item.match_id);
               return { item, parsed, error: null as string | null };
             } catch (err) {
               return { item, parsed: null, error: err instanceof Error ? err.message : String(err) };
@@ -545,243 +1003,17 @@ export async function runSyncStep(
           }
           if (!parsed) {
             await db
-              .prepare(`UPDATE matches SET status = 'failed', error_message = '404 Not Found', fetched_at = ? WHERE match_id = ?`)
+              .prepare(
+                `UPDATE matches SET status = 'failed', error_message = '404 Not Found', fetched_at = ? WHERE match_id = ?`
+              )
               .bind(nowIso, item.match_id)
               .run();
             continue;
           }
 
           matchesFetched++;
-          const validActivity = isValidActivityMatch(parsed.matchType, parsed.mapName);
-          const brWinEligible = validActivity && isBattleRoyaleWinEligible(parsed.matchType, parsed.gameMode);
-          const matchDate = toShanghaiDateString(parsed.createdAt);
-
-          // Group participants by rosterId
-          const byRoster = new Map<string, typeof parsed.participants>();
-          for (const p of parsed.participants) {
-            const key = p.rosterId || p.accountId;
-            const list = byRoster.get(key) ?? [];
-            list.push(p);
-            byRoster.set(key, list);
-          }
-
-          const clanParticipants = parsed.participants.filter((p) => memberMap.has(p.accountId));
-          let hasClanSquad = false;
-
-          // Track winning clan rosters for combined chicken dinner events
-          const winningClanRosters = new Map<string, typeof parsed.participants>();
-
-          const batchStmts: D1PreparedStatement[] = [];
-          const comebackCandidates: Array<{
-            accountId: string;
-            name: string;
-            firstSeenAt: string;
-            matchCreatedAt: string;
-          }> = [];
-
-          for (const p of clanParticipants) {
-            const rosterPeers = byRoster.get(p.rosterId || p.accountId) ?? [p];
-            const clanMates = rosterPeers
-              .filter((peer) => peer.accountId !== p.accountId && memberMap.has(peer.accountId))
-              .map((peer) => memberMap.get(peer.accountId)?.current_name || peer.name);
-
-            const isClanSquad = clanMates.length > 0;
-            if (isClanSquad) hasClanSquad = true;
-
-            batchStmts.push(
-              db
-                .prepare(
-                  `INSERT OR REPLACE INTO member_matches
-                    (match_id, account_id, match_created_at, match_date, game_mode, match_type, map_name,
-                     is_valid_activity, roster_id, clan_teammates, is_clan_squad, time_survived, kills, assists,
-                     damage_dealt, win_place, won)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-                )
-                .bind(
-                  parsed.matchId,
-                  p.accountId,
-                  parsed.createdAt,
-                  matchDate,
-                  parsed.gameMode,
-                  parsed.matchType,
-                  parsed.mapName,
-                  validActivity ? 1 : 0,
-                  p.rosterId,
-                  JSON.stringify(clanMates),
-                  isClanSquad ? 1 : 0,
-                  Math.round(p.timeSurvived),
-                  p.kills,
-                  p.assists,
-                  Math.round(p.damageDealt),
-                  p.winPlace,
-                  brWinEligible && p.rosterWon ? 1 : 0
-                )
-            );
-
-            // Update member last_match_at & detect comeback if valid activity match
-            if (validActivity) {
-              const existingMember = memberMap.get(p.accountId);
-              const prevLastMs = existingMember?.last_match_at
-                ? new Date(existingMember.last_match_at).getTime()
-                : 0;
-              const matchMs = new Date(parsed.createdAt).getTime();
-
-              if (matchMs > prevLastMs) {
-                // Only consider comeback after initial onboarding/backfill has settled
-                if (existingMember) {
-                  const candidateGap = evaluateComebackGap({
-                    prevLastMatchAt: existingMember.last_match_at,
-                    newMatchAt: parsed.createdAt,
-                    firstSeenAt: existingMember.first_seen_at,
-                    warningDaysThreshold: config.warning_days_threshold,
-                  });
-                  if (candidateGap !== null) {
-                    comebackCandidates.push({
-                      accountId: p.accountId,
-                      name: existingMember.current_name || p.name,
-                      firstSeenAt: existingMember.first_seen_at,
-                      matchCreatedAt: parsed.createdAt,
-                    });
-                  }
-                  existingMember.last_match_at = parsed.createdAt;
-                }
-                batchStmts.push(
-                  db
-                    .prepare(
-                      `UPDATE members
-                       SET last_match_at = CASE WHEN last_match_at IS NULL OR last_match_at < ? THEN ? ELSE last_match_at END,
-                           updated_at = ?
-                       WHERE account_id = ?`
-                    )
-                    .bind(parsed.createdAt, parsed.createdAt, nowIso, p.accountId)
-                );
-              }
-
-              // Track Chicken Dinner (Battle Royale modes only, excluding 8v8 TDM/Arcade)
-              if (brWinEligible && p.rosterWon && !parsed.isCustomMatch) {
-                const rKey = p.rosterId || p.accountId;
-                const winners = winningClanRosters.get(rKey) ?? [];
-                winners.push(p);
-                winningClanRosters.set(rKey, winners);
-              }
-            }
-
-            // Record non-tracked squadmates into discovered_teammates!
-            if (validActivity && p.rosterId) {
-              const nonTrackedPeers = rosterPeers.filter(
-                (peer) => !memberMap.has(peer.accountId) && peer.accountId.startsWith('account.')
-              );
-              const clanMemberName = memberMap.get(p.accountId)?.current_name || p.name;
-              for (const peer of nonTrackedPeers) {
-                batchStmts.push(
-                  db
-                    .prepare(
-                      `INSERT INTO discovered_teammates (account_id, last_name, matches_with_clan, last_played_at, sample_clan_mates)
-                       VALUES (?, ?, 1, ?, ?)
-                       ON CONFLICT(account_id) DO UPDATE SET
-                         last_name = excluded.last_name,
-                         matches_with_clan = discovered_teammates.matches_with_clan + 1,
-                         last_played_at = MAX(discovered_teammates.last_played_at, excluded.last_played_at)`
-                    )
-                    .bind(peer.accountId, peer.name, parsed.createdAt, JSON.stringify([clanMemberName]))
-                );
-              }
-            }
-          }
-
-          batchStmts.push(
-            db
-              .prepare(
-                `UPDATE matches
-                 SET status = 'fetched', created_at = ?, duration = ?, game_mode = ?, match_type = ?, map_name = ?,
-                     is_custom = ?, is_valid_activity = ?, clan_member_count = ?, clan_squad_match = ?,
-                     fetched_at = ?, error_message = NULL
-                 WHERE match_id = ?`
-              )
-              .bind(
-                parsed.createdAt,
-                parsed.duration,
-                parsed.gameMode,
-                parsed.matchType,
-                parsed.mapName,
-                parsed.isCustomMatch ? 1 : 0,
-                validActivity ? 1 : 0,
-                clanParticipants.length,
-                hasClanSquad ? 1 : 0,
-                nowIso,
-                parsed.matchId
-              )
-          );
-
-          if (batchStmts.length > 0) {
-            await db.batch(batchStmts);
-          }
-
-          // Emit synthesized Chicken Dinner events (deduplicated per winning clan roster!)
-          for (const [rKey, winners] of winningClanRosters) {
-            const names = winners.map((w) => memberMap.get(w.accountId)?.current_name || w.name);
-            const totalKills = winners.reduce((acc, w) => acc + w.kills, 0);
-            const totalDmg = Math.round(winners.reduce((acc, w) => acc + w.damageDealt, 0));
-            const mapLabel = getMapLabel(parsed.mapName);
-            const isSquadWin = winners.length >= 2;
-            const modeLabel = getModeLabel(parsed.gameMode);
-            const added = await insertClanEvent(db, {
-              dedupeKey: `win-${parsed.matchId}-${rKey}`,
-              eventType: 'chicken_dinner',
-              severity: 'celebration',
-              accountId: winners[0]?.accountId ?? null,
-              actorNames: names,
-              title: isSquadWin
-                ? `${names.join(' / ')} 战队车队吃鸡！`
-                : `${names[0]} 成功吃鸡！`,
-              detail: `${mapLabel} · ${modeLabel}${parsed.matchType === 'competitive' ? ' 竞技' : ''} · 合计 ${totalKills} 杀 / ${totalDmg} 伤害`,
-              meta: {
-                matchId: parsed.matchId,
-                mapName: parsed.mapName,
-                mapLabel,
-                gameMode: parsed.gameMode,
-                matchType: parsed.matchType,
-                kills: totalKills,
-                damage: totalDmg,
-                isSquadWin,
-              },
-              occurredAt: parsed.createdAt,
-              upsert: true,
-            });
-            if (added) eventsCreated++;
-          }
-
-          // Emit Comeback events after verifying against true preceding match in member_matches
-          for (const cb of comebackCandidates) {
-            const truePrev = await db
-              .prepare(
-                `SELECT MAX(match_created_at) as prev_at
-                 FROM member_matches
-                 WHERE account_id = ? AND is_valid_activity = 1 AND match_created_at < ?`
-              )
-              .bind(cb.accountId, cb.matchCreatedAt)
-              .first<{ prev_at: string | null }>();
-            const verifiedGap = evaluateComebackGap({
-              prevLastMatchAt: truePrev?.prev_at ?? null,
-              newMatchAt: cb.matchCreatedAt,
-              firstSeenAt: cb.firstSeenAt,
-              warningDaysThreshold: config.warning_days_threshold,
-            });
-            if (verifiedGap === null) continue;
-
-            const added = await insertClanEvent(db, {
-              dedupeKey: `comeback-${cb.accountId}-${matchDate}`,
-              eventType: 'comeback',
-              severity: 'info',
-              accountId: cb.accountId,
-              actorNames: [cb.name],
-              title: `${cb.name} 时隔 ${verifiedGap} 天回归开局`,
-              detail: `在 ${getMapLabel(parsed.mapName)} (${getModeLabel(parsed.gameMode)}) 恢复活跃`,
-              meta: { gapDays: verifiedGap, matchId: parsed.matchId },
-              occurredAt: cb.matchCreatedAt,
-            });
-            if (added) eventsCreated++;
-          }
+          const ingestRes = await ingestParsedMatch(db, parsed, allMembers, clanById);
+          eventsCreated += ingestRes.eventsCreated;
         }
       }
     }
@@ -791,13 +1023,32 @@ export async function runSyncStep(
   }
 
   const finishedAt = new Date().toISOString();
+  const staleCutoff = new Date(Date.now() - PLAYER_REFRESH_COOLDOWN_MS).toISOString();
 
   const [pendingCountRow, staleCountRow] = await Promise.all([
-    db.prepare(`SELECT COUNT(*) as cnt FROM matches WHERE status = 'pending' AND retry_count < 3`).first<{ cnt: number }>(),
-    db
-      .prepare(`SELECT COUNT(*) as cnt FROM members WHERE last_synced_at IS NULL OR last_synced_at < ?`)
-      .bind(new Date(Date.now() - PLAYER_REFRESH_COOLDOWN_MS).toISOString())
-      .first<{ cnt: number }>(),
+    scopedClan
+      ? db
+          .prepare(
+            `SELECT COUNT(*) as cnt FROM matches WHERE status = 'pending' AND retry_count < 3 AND (source_clan_id = ? OR source_clan_id IS NULL)`
+          )
+          .bind(scopedClan.id)
+          .first<{ cnt: number }>()
+      : db
+          .prepare(`SELECT COUNT(*) as cnt FROM matches WHERE status = 'pending' AND retry_count < 3`)
+          .first<{ cnt: number }>(),
+    scopedClan
+      ? db
+          .prepare(
+            `SELECT COUNT(*) as cnt FROM members WHERE managed_clan_id = ? AND (last_synced_at IS NULL OR last_synced_at < ?)`
+          )
+          .bind(scopedClan.id, staleCutoff)
+          .first<{ cnt: number }>()
+      : db
+          .prepare(
+            `SELECT COUNT(DISTINCT account_id) as cnt FROM members WHERE last_synced_at IS NULL OR last_synced_at < ?`
+          )
+          .bind(staleCutoff)
+          .first<{ cnt: number }>(),
   ]);
 
   const pendingMatchesRemaining = pendingCountRow?.cnt ?? 0;
@@ -816,10 +1067,11 @@ export async function runSyncStep(
   await db
     .prepare(
       `INSERT INTO sync_runs
-        (trigger_type, players_synced, matches_queued, matches_fetched, events_created, rate_limit_remaining, status, message, started_at, finished_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        (managed_clan_id, trigger_type, players_synced, matches_queued, matches_fetched, events_created, rate_limit_remaining, status, message, started_at, finished_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .bind(
+      scopedClan?.id ?? null,
       triggerType,
       playersSynced,
       matchesQueued,

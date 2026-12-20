@@ -19,7 +19,24 @@ export type ClanEventType =
 
 export type EventSeverity = 'celebration' | 'info' | 'warning' | 'critical';
 
+export interface ClanListItemDTO {
+  id: number;
+  slug: string;
+  clanId: string;
+  clanName: string;
+  clanTag: string;
+  clanLevel: number;
+  clanMemberCount: number;
+  shard: string;
+  trackedMemberCount: number;
+  isDefault: boolean;
+  sortOrder: number;
+}
+
 export interface ClanConfigDTO {
+  id: number;
+  slug: string;
+  isDefault: boolean;
   clanId: string;
   clanName: string;
   clanTag: string;
@@ -154,6 +171,7 @@ export interface DashboardSummaryDTO {
 
 export interface DashboardPayload {
   isAdmin: boolean;
+  clans: ClanListItemDTO[];
   config: ClanConfigDTO;
   summary: DashboardSummaryDTO;
   members: MemberSummaryDTO[];
@@ -173,6 +191,8 @@ export interface DashboardPayload {
 
 export interface SyncRunDTO {
   id: number;
+  managedClanId: number | null;
+  clanName?: string;
   triggerType: string;
   playersSynced: number;
   matchesQueued: number;

@@ -14,12 +14,14 @@ import type { MemberSummaryDTO } from '../../shared/types';
 import { api } from '../api/client';
 
 interface MemberAdminQuickActionsProps {
+  clanKey?: string;
   member: MemberSummaryDTO;
   onMutated: () => Promise<void> | void;
   variant?: 'table' | 'card';
 }
 
 export function MemberAdminQuickActions({
+  clanKey,
   member,
   onMutated,
   variant = 'table',
@@ -52,7 +54,7 @@ export function MemberAdminQuickActions({
     setToggling(true);
     const next = !member.isExempt;
     try {
-      await api.updateMember(member.accountId, { isExempt: next });
+      await api.updateMember(member.accountId, { isExempt: next }, clanKey);
       toast.success(
         next
           ? `已为 ${member.currentName} 开启内部免清保护`
@@ -69,13 +71,17 @@ export function MemberAdminQuickActions({
   async function handleSave() {
     setSaving(true);
     try {
-      await api.updateMember(member.accountId, {
-        nickname,
-        role,
-        isExempt,
-        exemptReason,
-        exemptUntil,
-      });
+      await api.updateMember(
+        member.accountId,
+        {
+          nickname,
+          role,
+          isExempt,
+          exemptReason,
+          exemptUntil,
+        },
+        clanKey
+      );
       toast.success(`已保存 ${member.currentName} 的私密配置`);
       setOpen(false);
       await onMutated();
@@ -93,7 +99,7 @@ export function MemberAdminQuickActions({
     }
     setSaving(true);
     try {
-      await api.deleteMember(member.accountId);
+      await api.deleteMember(member.accountId, clanKey);
       toast.success(`已将 ${member.currentName} 移出监控名单`);
       setOpen(false);
       await onMutated();

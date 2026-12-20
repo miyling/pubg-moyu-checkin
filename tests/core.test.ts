@@ -1,16 +1,22 @@
+import fs from 'node:fs';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
+import type { DashboardPayload, MemberDetailDTO } from '../shared/types';
 import { createSqliteD1 } from '../server/d1-sqlite';
 import type { WorkerEnv } from '../worker/env';
+import { app } from '../worker/index';
 import {
   createSessionToken,
   parseCookie,
+  SESSION_COOKIE_NAME,
   timingSafeEqual,
   verifyAdminPassword,
   verifySessionToken,
 } from '../worker/lib/auth';
+import type { ClanDbRow } from '../worker/lib/clans';
 import { getMapLabel, toShanghaiDateString } from '../worker/lib/maps';
-import { parseMatchPayload, parseRateLimitHeaders } from '../worker/lib/pubg';
+import { parseMatchPayload, parseRateLimitHeaders, type ParsedMatch } from '../worker/lib/pubg';
 import {
   classifyActivityStatus,
   computeContributionScore,
@@ -24,6 +30,7 @@ import {
   parseNormalModeStats,
   parseRankedModeStats,
 } from '../worker/lib/seasons';
+import { ingestParsedMatch, type TrackedMemberMatchRef } from '../worker/lib/sync';
 
 describe('scoring & activity classification', () => {
   const thresholds = {
@@ -310,24 +317,35 @@ describe('PUBG season, ranked, and lifetime stats parsing', () => {
   });
 });
 
-describe('self-hosted SQLite D1 adapter', () => {
+describe('self-hosted SQLite D1 adapter & multi-clan migration', () => {
   it('applies migrations and supports D1-compatible prepare, bind, first, all, run, and batch', async () => {
     const migrationsDir = path.resolve(process.cwd(), 'migrations');
     const { db, close } = createSqliteD1(':memory:', migrationsDir);
     try {
       const cfg = await db
-        .prepare('SELECT clan_name, warning_days_threshold, critical_days_threshold FROM clan_config WHERE id = ?')
+        .prepare(
+          'SELECT slug, clan_name, is_default, warning_days_threshold, critical_days_threshold FROM clans WHERE id = ?'
+        )
         .bind(1)
         .first<{
+          slug: string;
           clan_name: string;
+          is_default: number;
           warning_days_threshold: number;
           critical_days_threshold: number;
         }>();
       expect(cfg).toEqual({
+        slug: 'clan-1',
         clan_name: '我的战队',
+        is_default: 1,
         warning_days_threshold: 10,
         critical_days_threshold: 30,
       });
+
+      const apiState = await db
+        .prepare('SELECT rate_limit_limit FROM api_state WHERE id = 1')
+        .first<{ rate_limit_limit: number }>();
+      expect(apiState).toEqual({ rate_limit_limit: 10 });
 
       const batchRes = await db.batch([
         db
@@ -340,6 +358,474 @@ describe('self-hosted SQLite D1 adapter', () => {
       ]);
       expect(batchRes[0].meta.changes).toBe(1);
       expect(batchRes[1].results).toEqual([{ season_id: 's44', is_current: 1 }]);
+    } finally {
+      close();
+    }
+  });
+
+  it('migrates legacy v1.0.0 single-clan data cleanly into Clan #1 with zero data loss', () => {
+    const migrationsDir = path.resolve(process.cwd(), 'migrations');
+    const sqlite = new DatabaseSync(':memory:');
+    try {
+      sqlite.exec('PRAGMA foreign_keys = ON;');
+      sqlite.exec(fs.readFileSync(path.join(migrationsDir, '0001_init.sql'), 'utf8'));
+      sqlite.exec(fs.readFileSync(path.join(migrationsDir, '0002_season_stats.sql'), 'utf8'));
+
+      // Populate legacy single-clan production rows
+      sqlite
+        .prepare(
+          `UPDATE clan_config
+           SET clan_id = 'clan.legacy1', clan_name = 'Legacy Squad', clan_tag = 'MY',
+               clan_level = 12, clan_member_count = 42, warning_days_threshold = 7,
+               rate_limit_remaining = 8
+           WHERE id = 1`
+        )
+        .run();
+      sqlite
+        .prepare(
+          `INSERT INTO members (account_id, current_name, first_seen_at, created_at, updated_at)
+           VALUES ('account.old1', 'OldHero', '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z')`
+        )
+        .run();
+      sqlite
+        .prepare(
+          `INSERT INTO clan_events (dedupe_key, event_type, title, occurred_at, created_at)
+           VALUES ('win-m1-r1', 'chicken_dinner', 'OldHero 成功吃鸡！', '2026-12-10T00:00:00Z', '2026-12-10T00:00:00Z')`
+        )
+        .run();
+      sqlite
+        .prepare(
+          `INSERT INTO discovered_teammates (account_id, last_name, matches_with_clan, last_played_at)
+           VALUES ('account.stranger1', 'Stranger1', 3, '2026-12-10T00:00:00Z')`
+        )
+        .run();
+
+      // Run 0003_multi_clan.sql
+      sqlite.exec(fs.readFileSync(path.join(migrationsDir, '0003_multi_clan.sql'), 'utf8'));
+
+      const clan1 = sqlite.prepare('SELECT * FROM clans WHERE id = 1').get() as Record<string, unknown>;
+      expect(clan1.clan_id).toBe('clan.legacy1');
+      expect(clan1.clan_name).toBe('Legacy Squad');
+      expect(clan1.clan_tag).toBe('MY');
+      expect(clan1.warning_days_threshold).toBe(7);
+      expect(clan1.is_default).toBe(1);
+
+      const apiState = sqlite.prepare('SELECT * FROM api_state WHERE id = 1').get() as Record<string, unknown>;
+      expect(apiState.rate_limit_remaining).toBe(8);
+
+      const migratedMember = sqlite
+        .prepare('SELECT managed_clan_id, account_id, current_name FROM members')
+        .get() as Record<string, unknown>;
+      expect(migratedMember).toEqual({
+        managed_clan_id: 1,
+        account_id: 'account.old1',
+        current_name: 'OldHero',
+      });
+
+      const migratedEvent = sqlite
+        .prepare('SELECT managed_clan_id, dedupe_key FROM clan_events')
+        .get() as Record<string, unknown>;
+      expect(migratedEvent).toEqual({
+        managed_clan_id: 1,
+        dedupe_key: 'c1:win-m1-r1',
+      });
+
+      const migratedDisc = sqlite
+        .prepare('SELECT managed_clan_id, account_id, matches_with_clan FROM discovered_teammates')
+        .get() as Record<string, unknown>;
+      expect(migratedDisc).toEqual({
+        managed_clan_id: 1,
+        account_id: 'account.stranger1',
+        matches_with_clan: 3,
+      });
+    } finally {
+      sqlite.close();
+    }
+  });
+});
+
+describe('multi-clan isolation, strict per-clan squad stats & CRUD API', () => {
+  const migrationsDir = path.resolve(process.cwd(), 'migrations');
+
+  async function createTestHarness() {
+    const { db, close } = createSqliteD1(':memory:', migrationsDir);
+    const env: WorkerEnv = {
+      DB: db,
+      ADMIN_PASSWORD: 'test-admin-password',
+      SESSION_SECRET: '0123456789abcdef0123456789abcdef',
+      DEFAULT_SHARD: 'steam',
+    };
+    const token = await createSessionToken(env);
+    const adminCookie = `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`;
+
+    async function req(
+      pathUrl: string,
+      options?: { method?: string; body?: unknown; admin?: boolean }
+    ) {
+      const headers = new Headers();
+      if (options?.body !== undefined) headers.set('Content-Type', 'application/json');
+      if (options?.admin) headers.set('Cookie', adminCookie);
+      return app.fetch(
+        new Request(`http://localhost${pathUrl}`, {
+          method: options?.method ?? 'GET',
+          headers,
+          body: options?.body !== undefined ? JSON.stringify(options.body) : undefined,
+        }),
+        env
+      );
+    }
+
+    return { db, env, close, req };
+  }
+
+  it('supports creating, updating, switching, and deleting clans with independent configs', async () => {
+    const { close, req } = await createTestHarness();
+    try {
+      // Rename clan 1 & update slug
+      const patch1 = await req('/api/admin/clans/1', {
+        method: 'PATCH',
+        admin: true,
+        body: { clanName: '星辰一队', clanTag: 'ST1', slug: 'team-1' },
+      });
+      expect(patch1.status).toBe(200);
+
+      // Cannot delete last remaining clan
+      const delLast = await req('/api/admin/clans/1', { method: 'DELETE', admin: true });
+      expect(delLast.status).toBe(400);
+
+      // Create clan 2 manually
+      const create2 = await req('/api/admin/clans', {
+        method: 'POST',
+        admin: true,
+        body: { mode: 'manual', clanName: '星辰二队', clanTag: 'ST2', shard: 'kakao', slug: 'team-2' },
+      });
+      expect(create2.status).toBe(200);
+      const create2Json = (await create2.json()) as { clan: { id: number; slug: string; shard: string } };
+      expect(create2Json.clan.slug).toBe('team-2');
+      expect(create2Json.clan.shard).toBe('kakao');
+
+      // Duplicate slug rejected with 409
+      const dupSlug = await req('/api/admin/clans', {
+        method: 'POST',
+        admin: true,
+        body: { mode: 'manual', clanName: '星辰三队', slug: 'team-2' },
+      });
+      expect(dupSlug.status).toBe(409);
+
+      // Update thresholds ONLY on clan 2
+      const cfg2 = await req('/api/admin/config?clan=team-2', {
+        method: 'PUT',
+        admin: true,
+        body: {
+          activeDaysThreshold: 5,
+          warningDaysThreshold: 14,
+          criticalDaysThreshold: 45,
+          scoreMatchWeight: 10,
+          scoreHourWeight: 2,
+          scoreSquadBonus: 8,
+        },
+      });
+      expect(cfg2.status).toBe(200);
+
+      // Verify clan 1 & clan 2 configs stay completely independent
+      const dash1 = (await (await req('/api/dashboard?clan=team-1')).json()) as DashboardPayload;
+      const dash2 = (await (await req('/api/dashboard?clan=team-2')).json()) as DashboardPayload;
+      expect(dash1.clans).toHaveLength(2);
+      expect(dash1.config.activeDaysThreshold).toBe(3);
+      expect(dash1.config.scoreMatchWeight).toBe(4);
+      expect(dash2.config.activeDaysThreshold).toBe(5);
+      expect(dash2.config.warningDaysThreshold).toBe(14);
+      expect(dash2.config.scoreMatchWeight).toBe(10);
+
+      // Unknown clan returns 404
+      const missingRes = await req('/api/dashboard?clan=does-not-exist');
+      expect(missingRes.status).toBe(404);
+
+      // Set clan 2 as default, then delete clan 2 -> clan 1 becomes default again
+      await req(`/api/admin/clans/${create2Json.clan.id}`, {
+        method: 'PATCH',
+        admin: true,
+        body: { isDefault: true },
+      });
+      const defaultBeforeDel = (await (await req('/api/dashboard')).json()) as DashboardPayload;
+      expect(defaultBeforeDel.config.slug).toBe('team-2');
+
+      const del2 = await req(`/api/admin/clans/${create2Json.clan.id}`, {
+        method: 'DELETE',
+        admin: true,
+      });
+      expect(del2.status).toBe(200);
+      const del2Json = (await del2.json()) as { fallbackClanSlug: string };
+      expect(del2Json.fallbackClanSlug).toBe('team-1');
+
+      const defaultAfterDel = (await (await req('/api/dashboard')).json()) as DashboardPayload;
+      expect(defaultAfterDel.config.slug).toBe('team-1');
+      expect(defaultAfterDel.config.isDefault).toBe(true);
+      expect(defaultAfterDel.clans).toHaveLength(1);
+    } finally {
+      close();
+    }
+  });
+
+  it('strictly isolates squad stats, chicken dinners, discovered teammates, and privacy per clan', async () => {
+    const { db, close, req } = await createTestHarness();
+    try {
+      // Create Clan 2
+      await req('/api/admin/clans', {
+        method: 'POST',
+        admin: true,
+        body: { mode: 'manual', clanName: 'Beta Squad', clanTag: 'BETA', slug: 'beta' },
+      });
+
+      const nowIso = new Date().toISOString();
+      const recentMatchIso = new Date(Date.now() - 2 * 3600 * 1000).toISOString();
+      const olderMatchIso = new Date(Date.now() - 4 * 3600 * 1000).toISOString();
+      const firstSeenIso = new Date(Date.now() - 10 * 24 * 3600 * 1000).toISOString();
+
+      // Clan 1 members: Alice (protected), Bob
+      // Clan 2 members: Charlie
+      await db.batch([
+        db
+          .prepare(
+            `INSERT INTO members (managed_clan_id, account_id, current_name, is_exempt, exempt_reason, first_seen_at, created_at, updated_at)
+             VALUES (1, 'account.alice', 'Alice', 1, '队长特批', ?, ?, ?)`
+          )
+          .bind(firstSeenIso, nowIso, nowIso),
+        db
+          .prepare(
+            `INSERT INTO members (managed_clan_id, account_id, current_name, first_seen_at, created_at, updated_at)
+             VALUES (1, 'account.bob', 'Bob', ?, ?, ?)`
+          )
+          .bind(firstSeenIso, nowIso, nowIso),
+        db
+          .prepare(
+            `INSERT INTO members (managed_clan_id, account_id, current_name, first_seen_at, created_at, updated_at)
+             VALUES (2, 'account.charlie', 'Charlie', ?, ?, ?)`
+          )
+          .bind(firstSeenIso, nowIso, nowIso),
+        db
+          .prepare(
+            `INSERT INTO matches (match_id, shard, status, priority, discovered_at, source_clan_id)
+             VALUES ('match-cross', 'steam', 'pending', 100, ?, 1)`
+          )
+          .bind(nowIso),
+        db
+          .prepare(
+            `INSERT INTO matches (match_id, shard, status, priority, discovered_at, source_clan_id)
+             VALUES ('match-c1-squad', 'steam', 'pending', 100, ?, 1)`
+          )
+          .bind(nowIso),
+      ]);
+
+      const clansRes = await db.prepare('SELECT * FROM clans').all<ClanDbRow>();
+      const clanById = new Map((clansRes.results ?? []).map((c) => [c.id, c]));
+      const allMembers =
+        (
+          await db
+            .prepare(
+              'SELECT managed_clan_id, account_id, current_name, last_match_at, first_seen_at FROM members'
+            )
+            .all<TrackedMemberMatchRef>()
+        ).results ?? [];
+
+      // Match 1: Cross-clan roster — Alice (Clan 1) + Charlie (Clan 2) + Stranger win together!
+      const crossMatch: ParsedMatch = {
+        matchId: 'match-cross',
+        createdAt: olderMatchIso,
+        duration: 1500,
+        gameMode: 'squad-fpp',
+        matchType: 'official',
+        mapName: 'Baltic_Main',
+        isCustomMatch: false,
+        participants: [
+          {
+            participantId: 'p-a',
+            accountId: 'account.alice',
+            name: 'Alice',
+            rosterId: 'roster-cross',
+            rosterWon: true,
+            kills: 4,
+            assists: 1,
+            damageDealt: 500,
+            timeSurvived: 1500,
+            winPlace: 1,
+          },
+          {
+            participantId: 'p-c',
+            accountId: 'account.charlie',
+            name: 'Charlie',
+            rosterId: 'roster-cross',
+            rosterWon: true,
+            kills: 5,
+            assists: 2,
+            damageDealt: 620,
+            timeSurvived: 1500,
+            winPlace: 1,
+          },
+          {
+            participantId: 'p-s',
+            accountId: 'account.stranger',
+            name: 'StrangerX',
+            rosterId: 'roster-cross',
+            rosterWon: true,
+            kills: 2,
+            assists: 0,
+            damageDealt: 210,
+            timeSurvived: 1500,
+            winPlace: 1,
+          },
+        ],
+      };
+
+      await ingestParsedMatch(db, crossMatch, allMembers, clanById);
+
+      // Match 2: Pure Clan 1 squad — Alice + Bob + StrangerX win together!
+      const clan1SquadMatch: ParsedMatch = {
+        matchId: 'match-c1-squad',
+        createdAt: recentMatchIso,
+        duration: 1600,
+        gameMode: 'squad-fpp',
+        matchType: 'official',
+        mapName: 'Desert_Main',
+        isCustomMatch: false,
+        participants: [
+          {
+            participantId: 'p-a2',
+            accountId: 'account.alice',
+            name: 'Alice',
+            rosterId: 'roster-c1',
+            rosterWon: true,
+            kills: 6,
+            assists: 1,
+            damageDealt: 740,
+            timeSurvived: 1600,
+            winPlace: 1,
+          },
+          {
+            participantId: 'p-b2',
+            accountId: 'account.bob',
+            name: 'Bob',
+            rosterId: 'roster-c1',
+            rosterWon: true,
+            kills: 3,
+            assists: 3,
+            damageDealt: 450,
+            timeSurvived: 1600,
+            winPlace: 1,
+          },
+          {
+            participantId: 'p-s2',
+            accountId: 'account.stranger',
+            name: 'StrangerX',
+            rosterId: 'roster-c1',
+            rosterWon: true,
+            kills: 1,
+            assists: 0,
+            damageDealt: 180,
+            timeSurvived: 1600,
+            winPlace: 1,
+          },
+        ],
+      };
+
+      await ingestParsedMatch(db, clan1SquadMatch, allMembers, clanById);
+
+      // Check Clan 1 public dashboard
+      const dash1 = (await (await req('/api/dashboard?clan=clan-1')).json()) as DashboardPayload;
+      expect(dash1.members.map((m) => m.accountId)).toEqual(['account.alice', 'account.bob']);
+      // Privacy boundary: unauthenticated visitor MUST NOT see isExempt / protectedMembers
+      expect(dash1.protectedMembers).toBeUndefined();
+      expect(dash1.members[0].isExempt).toBeUndefined();
+      // Only Match 2 counts as Clan 1 squad (Match 1 with Charlie from Clan 2 does NOT!)
+      expect(dash1.summary.squadMatches14d).toBe(1);
+      expect(dash1.squadPairs).toEqual([{ memberA: 'Alice', memberB: 'Bob', matches: 1, wins: 1 }]);
+      const aliceSummary = dash1.members.find((m) => m.accountId === 'account.alice')!;
+      expect(aliceSummary.matches14d).toBe(2);
+      expect(aliceSummary.squadMatches14d).toBe(1);
+      // Chicken dinners strictly scoped to Clan 1: Match 2 is squad win, Match 1 is solo clan win
+      expect(dash1.recentWins.map((w) => w.title)).toEqual([
+        'Alice / Bob 战队车队吃鸡！',
+        'Alice 成功吃鸡！',
+      ]);
+
+      // Check Alice detail in Clan 1
+      const aliceDetail = (await (
+        await req('/api/members/account.alice?clan=clan-1')
+      ).json()) as MemberDetailDTO;
+      expect(aliceDetail.recentMatches).toHaveLength(2);
+      expect(aliceDetail.recentMatches[0]).toMatchObject({
+        matchId: 'match-c1-squad',
+        isClanSquad: true,
+        clanTeammates: ['Bob'],
+      });
+      expect(aliceDetail.recentMatches[1]).toMatchObject({
+        matchId: 'match-cross',
+        isClanSquad: false,
+        clanTeammates: [],
+      });
+
+      // Check Clan 2 dashboard — strictly isolated!
+      const dash2 = (await (await req('/api/dashboard?clan=beta')).json()) as DashboardPayload;
+      expect(dash2.members.map((m) => m.accountId)).toEqual(['account.charlie']);
+      expect(dash2.summary.squadMatches14d).toBe(0);
+      expect(dash2.squadPairs).toEqual([]);
+      expect(dash2.members[0].matches14d).toBe(1);
+      expect(dash2.members[0].squadMatches14d).toBe(0);
+      expect(dash2.recentWins.map((w) => w.title)).toEqual(['Charlie 成功吃鸡！']);
+
+      // Check Discovered Teammates isolation & per-match deduplication
+      const disc1 = (await (await req('/api/admin/discovered?clan=clan-1', { admin: true })).json()) as {
+        items: Array<{ accountId: string; matchesWithClan: number }>;
+      };
+      // StrangerX played in Match 1 (with Alice) and Match 2 (with Alice & Bob -> +1, NOT +2!) => 2 matches total
+      // Charlie is NOT in Clan 1, so Charlie appears as a discovered peer for Clan 1 (1 match)
+      expect(disc1.items).toEqual([
+        expect.objectContaining({ accountId: 'account.stranger', matchesWithClan: 2 }),
+        expect.objectContaining({ accountId: 'account.charlie', matchesWithClan: 1 }),
+      ]);
+
+      const disc2 = (await (await req('/api/admin/discovered?clan=beta', { admin: true })).json()) as {
+        items: Array<{ accountId: string; matchesWithClan: number }>;
+      };
+      expect(disc2.items.map((d) => d.accountId).sort()).toEqual([
+        'account.alice',
+        'account.stranger',
+      ]);
+
+      // Admin sees protectedMembers ONLY in Clan 1, NOT in Clan 2
+      const dash1Admin = (await (
+        await req('/api/dashboard?clan=clan-1', { admin: true })
+      ).json()) as DashboardPayload;
+      const dash2Admin = (await (
+        await req('/api/dashboard?clan=beta', { admin: true })
+      ).json()) as DashboardPayload;
+      expect(dash1Admin.protectedMembers).toHaveLength(1);
+      expect(dash2Admin.protectedMembers).toHaveLength(0);
+
+      // Shared member deletion guard: add Alice to Clan 2, delete Alice from Clan 1 -> Clan 2 keeps her matches!
+      await db
+        .prepare(
+          `INSERT INTO members (managed_clan_id, account_id, current_name, first_seen_at, created_at, updated_at)
+           VALUES (2, 'account.alice', 'Alice', ?, ?, ?)`
+        )
+        .bind(firstSeenIso, nowIso, nowIso)
+        .run();
+
+      const delAliceFromC1 = await req('/api/admin/members/account.alice?clan=clan-1', {
+        method: 'DELETE',
+        admin: true,
+      });
+      expect(delAliceFromC1.status).toBe(200);
+
+      // Alice is gone from Clan 1, still in Clan 2 WITH her member_matches intact (now forming a squad with Charlie in Clan 2!)
+      const aliceInC2 = (await (
+        await req('/api/members/account.alice?clan=beta')
+      ).json()) as MemberDetailDTO;
+      expect(aliceInC2.matches14d).toBe(2);
+      expect(aliceInC2.recentMatches.find((m) => m.matchId === 'match-cross')?.clanTeammates).toEqual([
+        'Charlie',
+      ]);
+      expect(aliceInC2.recentMatches.find((m) => m.matchId === 'match-c1-squad')?.clanTeammates).toEqual([]);
     } finally {
       close();
     }

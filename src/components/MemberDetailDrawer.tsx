@@ -26,6 +26,7 @@ import { SeasonStatsSection } from './SeasonStatsSection';
 
 interface MemberDetailDrawerProps {
   accountId: string | null;
+  clanKey?: string;
   isAdmin: boolean;
   onClose: () => void;
   onMutated: () => void;
@@ -96,6 +97,7 @@ function ScoreDonut({ score }: { score: ScoreBreakdown }) {
 
 export function MemberDetailDrawer({
   accountId,
+  clanKey,
   isAdmin,
   onClose,
   onMutated,
@@ -119,7 +121,7 @@ export function MemberDetailDrawer({
     let active = true;
     setLoading(true);
     api
-      .getMemberDetail(accountId)
+      .getMemberDetail(accountId, clanKey)
       .then((res) => {
         if (!active) return;
         setDetail(res);
@@ -138,22 +140,26 @@ export function MemberDetailDrawer({
     return () => {
       active = false;
     };
-  }, [accountId, isAdmin]);
+  }, [accountId, clanKey, isAdmin]);
 
   async function handleSave() {
     if (!detail) return;
     setSaving(true);
     try {
-      await api.updateMember(detail.accountId, {
-        nickname,
-        role,
-        isExempt,
-        exemptReason,
-        exemptUntil,
-      });
+      await api.updateMember(
+        detail.accountId,
+        {
+          nickname,
+          role,
+          isExempt,
+          exemptReason,
+          exemptUntil,
+        },
+        clanKey
+      );
       toast.success(`已保存 ${detail.currentName} 的成员配置`);
       onMutated();
-      const refreshed = await api.getMemberDetail(detail.accountId);
+      const refreshed = await api.getMemberDetail(detail.accountId, clanKey);
       setDetail(refreshed);
     } catch (err) {
       toast.danger(err instanceof Error ? err.message : '保存失败');
@@ -166,7 +172,7 @@ export function MemberDetailDrawer({
     if (!detail) return;
     setSaving(true);
     try {
-      await api.deleteMember(detail.accountId);
+      await api.deleteMember(detail.accountId, clanKey);
       toast.success(`已将 ${detail.currentName} 移出监控名单`);
       onMutated();
       onClose();
@@ -299,7 +305,7 @@ export function MemberDetailDrawer({
                   </div>
 
                   {/* Season / Historical / Lifetime Combat Stats */}
-                  <SeasonStatsSection accountId={detail.accountId} />
+                  <SeasonStatsSection accountId={detail.accountId} clanKey={clanKey} />
 
                   {/* 30-Day Activity Heatmap */}
                   <div>
