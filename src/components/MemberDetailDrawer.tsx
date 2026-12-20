@@ -1,0 +1,480 @@
+import { useEffect, useState } from 'react';
+import {
+  Avatar,
+  Button,
+  Chip,
+  Drawer,
+  Input,
+  Label,
+  ListBox,
+  Select,
+  Spinner,
+  Switch,
+  toast,
+} from '@heroui/react';
+import { Shield, Trash2 } from 'lucide-react';
+import type { MemberDetailDTO, ScoreBreakdown } from '../../shared/types';
+import { api } from '../api/client';
+import {
+  formatDateTime,
+  formatInactiveLabel,
+  getInitials,
+  STATUS_META,
+} from '../lib/format';
+import { RecentMatchesSection } from './RecentMatchesSection';
+import { SeasonStatsSection } from './SeasonStatsSection';
+
+interface MemberDetailDrawerProps {
+  accountId: string | null;
+  isAdmin: boolean;
+  onClose: () => void;
+  onMutated: () => void;
+}
+
+function ScoreDonut({ score }: { score: ScoreBreakdown }) {
+  const r = 30;
+  const c = 2 * Math.PI * r;
+  const total = Math.max(score.total, 1);
+  const l1 = (score.matchPts / total) * c;
+  const l2 = (score.hourPts / total) * c;
+  const l3 = (score.squadPts / total) * c;
+
+  return (
+    <svg width="78" height="78" viewBox="0 0 78 78" className="shrink-0">
+      <circle cx="39" cy="39" r={r} fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth="6.5" />
+      {score.total > 0 && (
+        <>
+          <circle
+            cx="39"
+            cy="39"
+            r={r}
+            fill="none"
+            stroke="#38BDF8"
+            strokeWidth="6.5"
+            strokeDasharray={`${l1} ${c}`}
+            strokeDashoffset={0}
+            transform="rotate(-90 39 39)"
+          />
+          <circle
+            cx="39"
+            cy="39"
+            r={r}
+            fill="none"
+            stroke="#10B981"
+            strokeWidth="6.5"
+            strokeDasharray={`${l2} ${c}`}
+            strokeDashoffset={-l1}
+            transform="rotate(-90 39 39)"
+          />
+          <circle
+            cx="39"
+            cy="39"
+            r={r}
+            fill="none"
+            stroke="#F5B014"
+            strokeWidth="6.5"
+            strokeDasharray={`${l3} ${c}`}
+            strokeDashoffset={-(l1 + l2)}
+            transform="rotate(-90 39 39)"
+          />
+        </>
+      )}
+      <text
+        x="39"
+        y="44"
+        textAnchor="middle"
+        fill="#F8FAFC"
+        className="font-mono-num"
+        fontWeight="700"
+        fontSize="15"
+      >
+        {score.total}
+      </text>
+    </svg>
+  );
+}
+
+export function MemberDetailDrawer({
+  accountId,
+  isAdmin,
+  onClose,
+  onMutated,
+}: MemberDetailDrawerProps) {
+  const [detail, setDetail] = useState<MemberDetailDTO | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  // Admin form state
+  const [nickname, setNickname] = useState('');
+  const [role, setRole] = useState('member');
+  const [isExempt, setIsExempt] = useState(false);
+  const [exemptReason, setExemptReason] = useState('');
+  const [exemptUntil, setExemptUntil] = useState('');
+
+  useEffect(() => {
+    if (!accountId) {
+      setDetail(null);
+      return;
+    }
+    let active = true;
+    setLoading(true);
+    api
+      .getMemberDetail(accountId)
+      .then((res) => {
+        if (!active) return;
+        setDetail(res);
+        setNickname(res.nickname || '');
+        setRole(res.role || 'member');
+        setIsExempt(Boolean(res.isExempt));
+        setExemptReason(res.exemptReason || '');
+        setExemptUntil(res.exemptUntil || '');
+      })
+      .catch((err) => {
+        if (active) toast.danger(err instanceof Error ? err.message : '加载成员档案失败');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [accountId, isAdmin]);
+
+  async function handleSave() {
+    if (!detail) return;
+    setSaving(true);
+    try {
+      await api.updateMember(detail.accountId, {
+        nickname,
+        role,
+        isExempt,
+        exemptReason,
+        exemptUntil,
+      });
+      toast.success(`已保存 ${detail.currentName} 的成员配置`);
+      onMutated();
+      const refreshed = await api.getMemberDetail(detail.accountId);
+      setDetail(refreshed);
+    } catch (err) {
+      toast.danger(err instanceof Error ? err.message : '保存失败');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleDelete() {
+    if (!detail) return;
+    setSaving(true);
+    try {
+      await api.deleteMember(detail.accountId);
+      toast.success(`已将 ${detail.currentName} 移出监控名单`);
+      onMutated();
+      onClose();
+    } catch (err) {
+      toast.danger(err instanceof Error ? err.message : '移出失败');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Drawer.Backdrop
+      isOpen={Boolean(accountId)}
+      onOpenChange={(open) => !open && onClose()}
+      variant="blur"
+    >
+      <Drawer.Content placement="right">
+        <Drawer.Dialog className="h-full w-full max-w-[540px] border-l border-white/10 bg-[#0f141d]">
+          <Drawer.CloseTrigger />
+            <Drawer.Header className="border-b border-white/[0.07] pb-3">
+              <Drawer.Heading className="text-sm font-semibold text-slate-300">
+                成员活跃档案
+              </Drawer.Heading>
+            </Drawer.Header>
+
+            <Drawer.Body className="space-y-5 py-4">
+              {loading || !detail ? (
+                <div className="flex flex-col items-center justify-center py-20">
+                  <Spinner size="lg" />
+                  <span className="mt-3 text-xs text-slate-400">正在加载成员档案…</span>
+                </div>
+              ) : (
+                <>
+                  {/* Member Hero Header */}
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <Avatar
+                        size="md"
+                        color={
+                          detail.role !== 'member'
+                            ? 'warning'
+                            : detail.status === 'critical'
+                              ? 'danger'
+                              : detail.status === 'active'
+                                ? 'success'
+                                : 'default'
+                        }
+                        className="font-mono-num shrink-0"
+                      >
+                        <Avatar.Fallback>{getInitials(detail.currentName)}</Avatar.Fallback>
+                      </Avatar>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="truncate text-lg font-bold text-slate-50">
+                            {detail.currentName}
+                          </h3>
+                          <Chip size="sm" variant="soft" color={STATUS_META[detail.status].chipColor}>
+                            {STATUS_META[detail.status].label}
+                          </Chip>
+                        </div>
+                        {detail.nickname && (
+                          <div className="mt-0.5 text-xs text-slate-400">{detail.nickname}</div>
+                        )}
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div
+                        className={`font-mono-num text-sm font-bold ${STATUS_META[detail.status].textClass}`}
+                      >
+                        {formatInactiveLabel(detail)}
+                      </div>
+                      <div className="font-mono-num mt-0.5 text-[11px] text-slate-400">
+                        末局 {formatDateTime(detail.lastMatchAt)}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Rename / Clan / Ban notice pills */}
+                  {detail.previousNames.length > 0 && (
+                    <div className="rounded-xl border border-amber-400/25 bg-amber-400/10 px-3 py-2 text-xs text-amber-200">
+                      曾用游戏 ID：
+                      <span className="font-mono-num ml-1">
+                        {detail.previousNames.join(' → ')} → {detail.currentName}
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Contribution Donut Breakdown */}
+                  <div className="bento-surface flex items-center gap-4 rounded-2xl p-4">
+                    <ScoreDonut score={detail.score} />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span className="text-xs font-bold text-slate-200">
+                          近 14 天活跃贡献构成
+                        </span>
+                        <span className="font-mono-num text-[11px] text-slate-400">
+                          近30天共 {detail.matches30d} 局
+                        </span>
+                      </div>
+                      <div className="mt-2.5 grid grid-cols-3 gap-2">
+                        <div>
+                          <div className="text-[11px] text-slate-400">对局基础分</div>
+                          <div className="font-mono-num text-sm font-bold text-sky-400">
+                            {detail.score.matchPts}
+                          </div>
+                          <div className="font-mono-num text-[10.5px] text-slate-500">
+                            {detail.matches14d} 局
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[11px] text-slate-400">生存时长分</div>
+                          <div className="font-mono-num text-sm font-bold text-emerald-400">
+                            {detail.score.hourPts}
+                          </div>
+                          <div className="font-mono-num text-[10.5px] text-slate-500">
+                            {detail.hours14d.toFixed(1)}h
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[11px] text-slate-400">战队开黑加成</div>
+                          <div className="font-mono-num text-sm font-bold text-amber-300">
+                            +{detail.score.squadPts}
+                          </div>
+                          <div className="font-mono-num text-[10.5px] text-slate-500">
+                            {detail.squadMatches14d} 局同排
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Season / Historical / Lifetime Combat Stats */}
+                  <SeasonStatsSection accountId={detail.accountId} />
+
+                  {/* 30-Day Activity Heatmap */}
+                  <div>
+                    <div className="mb-2 flex items-center justify-between text-xs font-semibold text-slate-200">
+                      <span>近 30 天活跃热力日历</span>
+                      <span className="text-[11px] font-normal text-slate-400">
+                        绿格=对局强度 · 金点=与队友同排
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-15 gap-1">
+                      {detail.heatmap30.map((c) => {
+                        const lv =
+                          c.matches === 0
+                            ? 'bg-slate-400/12'
+                            : c.matches <= 2
+                              ? 'bg-emerald-500/40'
+                              : c.matches <= 4
+                                ? 'bg-emerald-500/70'
+                                : 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.35)]';
+                        return (
+                          <div
+                            key={c.date}
+                            title={`${c.date}：${c.matches} 局（战队开黑 ${c.squad} 局${c.wins > 0 ? ` · ${c.wins} 吃鸡` : ''}）`}
+                            className={`relative aspect-square rounded-[4px] transition-transform hover:scale-115 ${lv}`}
+                          >
+                            {c.squad > 0 && (
+                              <span className="absolute right-[2px] bottom-[2px] h-1 w-1 rounded-full bg-amber-400" />
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <div className="mt-1.5 flex justify-between text-[10.5px] text-slate-500">
+                      <span>30 天前</span>
+                      <span>今日</span>
+                    </div>
+                  </div>
+
+                  {/* Frequent Clan Squadmates */}
+                  {detail.topMates.length > 0 && (
+                    <div>
+                      <div className="mb-2 text-xs font-semibold text-slate-200">
+                        近 30 天常驻开黑搭档
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {detail.topMates.map((tm) => (
+                          <Chip key={tm.name} size="sm" variant="soft" color="warning">
+                            {tm.name}{' '}
+                            <span className="font-mono-num opacity-80">×{tm.count}</span>
+                          </Chip>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Recent Match History (Upgraded Telemetry Cards) */}
+                  <RecentMatchesSection matches={detail.recentMatches} />
+
+                  {/* Member Event Timeline */}
+                  {detail.events.length > 0 && (
+                    <div>
+                      <div className="mb-2 text-xs font-semibold text-slate-200">相关战队动态</div>
+                      <div className="space-y-1.5">
+                        {detail.events.slice(0, 6).map((ev) => (
+                          <div
+                            key={ev.id}
+                            className="rounded-xl border border-white/[0.06] bg-white/[0.02] px-3 py-2 text-xs"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-semibold text-slate-100">{ev.title}</span>
+                              <span className="font-mono-num text-[10.5px] text-slate-500">
+                                {formatDateTime(ev.occurredAt)}
+                              </span>
+                            </div>
+                            <div className="mt-0.5 text-[11.5px] text-slate-400">{ev.detail}</div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Admin-Only Private Protection & Remark Editor (NEVER rendered for public visitors) */}
+                  {isAdmin && (
+                    <div className="rounded-2xl border border-dashed border-slate-500/35 bg-white/[0.025] p-4 space-y-3">
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-slate-200">
+                        <Shield className="h-3.5 w-3.5 text-amber-400" />
+                        管理员私密配置（受保护状态前台完全不可见）
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <div className="space-y-1">
+                          <Label className="text-xs text-slate-400">群昵称 / 备注</Label>
+                          <Input
+                            value={nickname}
+                            onChange={(e) => setNickname(e.target.value)}
+                            placeholder="如：小白 / 突击手"
+                            fullWidth
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <Label className="text-xs text-slate-400">队内角色</Label>
+                          <Select
+                            aria-label="队内角色"
+                            value={role}
+                            onChange={(v) => v && setRole(String(v))}
+                            fullWidth
+                          >
+                            <Select.Trigger>
+                              <Select.Value />
+                              <Select.Indicator />
+                            </Select.Trigger>
+                            <Select.Popover>
+                              <ListBox>
+                                <ListBox.Item id="member" textValue="普通队员">普通队员</ListBox.Item>
+                                <ListBox.Item id="officer" textValue="战队管理">战队管理</ListBox.Item>
+                                <ListBox.Item id="leader" textValue="战队队长">战队队长</ListBox.Item>
+                              </ListBox>
+                            </Select.Popover>
+                          </Select>
+                        </div>
+                      </div>
+
+                      <Switch isSelected={isExempt} onChange={setIsExempt}>
+                        <Switch.Control>
+                          <Switch.Thumb />
+                        </Switch.Control>
+                        <Switch.Content className="text-xs text-slate-200">
+                          纳入内部免清保护（前台无任何标记，仅管理导出清人名单时默认静默跳过）
+                        </Switch.Content>
+                      </Switch>
+
+                      {isExempt && (
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                          <Input
+                            value={exemptReason}
+                            onChange={(e) => setExemptReason(e.target.value)}
+                            placeholder="内部备忘原因（仅管理可见）"
+                            className="sm:col-span-2"
+                            fullWidth
+                          />
+                          <Input
+                            type="date"
+                            value={exemptUntil}
+                            onChange={(e) => setExemptUntil(e.target.value)}
+                            fullWidth
+                          />
+                        </div>
+                      )}
+
+                      <div className="flex items-center justify-between gap-2 pt-1">
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          onPress={handleSave}
+                          isDisabled={saving}
+                        >
+                          {saving ? '保存中…' : '保存成员设置'}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="danger-soft"
+                          onPress={handleDelete}
+                          isDisabled={saving}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          移出监控
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+          </Drawer.Body>
+        </Drawer.Dialog>
+      </Drawer.Content>
+    </Drawer.Backdrop>
+  );
+}

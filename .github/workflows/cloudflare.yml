@@ -1,0 +1,87 @@
+name: Cloudflare Workers
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*.*.*']
+  workflow_dispatch:
+
+concurrency:
+  group: cloudflare-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-deploy:
+    name: Build & Deploy Cloudflare Worker
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck & Build Worker
+        run: |
+          pnpm typecheck
+          pnpm build
+
+      - name: Upload Cloudflare Worker build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cloudflare-worker-dist
+          path: |
+            dist/pubg_moyu_checkin
+            dist/client
+          retention-days: 14
+
+      - name: Check Cloudflare deploy secrets
+        id: cf_check
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_DB_ID: ${{ secrets.CLOUDFLARE_D1_DATABASE_ID }}
+        run: |
+          if [ -n "$CF_TOKEN" ] && [ -n "$CF_DB_ID" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "### Cloudflare Workers 编译通过（未自动发布）"
+              echo ""
+              echo "如需开启推送自动部署到 Cloudflare，请在仓库 **Settings → Secrets and variables → Actions** 中配置："
+              echo "- \`CLOUDFLARE_API_TOKEN\`（含 Workers Scripts + D1 编辑权限）"
+              echo "- \`CLOUDFLARE_ACCOUNT_ID\`"
+              echo "- \`CLOUDFLARE_D1_DATABASE_ID\`"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Inject D1 database_id and deploy to Cloudflare Workers
+        if: steps.cf_check.outputs.ready == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_D1_DATABASE_ID: ${{ secrets.CLOUDFLARE_D1_DATABASE_ID }}
+          CI: 'true'
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const file = "wrangler.jsonc";
+            const raw = fs.readFileSync(file, "utf8");
+            const updated = raw.replace(
+              /"database_id"\s*:\s*"[^"]*"/,
+              `"database_id": "${process.env.CLOUDFLARE_D1_DATABASE_ID}"`
+            );
+            fs.writeFileSync(file, updated);
+          '
+          pnpm build
+          npx wrangler d1 migrations apply pubg-moyu-checkin-db --remote
+          npx wrangler deploy

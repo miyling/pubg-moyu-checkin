@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Test, Typecheck & Dual Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run unit tests
+        run: pnpm test
+
+      - name: Typecheck (client, worker, server)
+        run: pnpm typecheck
+
+      - name: Build Cloudflare Workers bundle
+        run: pnpm build
+
+      - name: Build standalone Node.js bundle
+        run: pnpm build:node
+
+      - name: Smoke-test standalone Node server
+        run: |
+          PORT=3199 HOST=127.0.0.1 DB_PATH=:memory: SYNC_INTERVAL_SECONDS=0 \
+            node --use-env-proxy dist/server/index.mjs &
+          PID=$!
+          trap "kill $PID 2>/dev/null || true" EXIT
+          for i in $(seq 1 25); do
+            if curl -fsS http://127.0.0.1:3199/api/health; then
+              echo ""
+              break
+            fi
+            sleep 0.3
+          done
+          curl -fsS http://127.0.0.1:3199/api/health | grep -q '"ok":true'
+          curl -fsS http://127.0.0.1:3199/api/dashboard | grep -q '"totalMembers":0'
+          curl -fsS http://127.0.0.1:3199/ | grep -q '摸鱼考勤'

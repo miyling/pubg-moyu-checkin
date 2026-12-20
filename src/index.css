@@ -1,0 +1,300 @@
+@import "tailwindcss";
+@import "@heroui/styles";
+
+@layer base {
+  .dark,
+  [data-theme="dark"] {
+    color-scheme: dark;
+    --background: #07090d;
+    --foreground: #edf2f7;
+    --surface: #121721;
+    --surface-foreground: #edf2f7;
+    --surface-secondary: #18202c;
+    --surface-secondary-foreground: #edf2f7;
+    --surface-tertiary: #1e2837;
+    --surface-tertiary-foreground: #edf2f7;
+    --overlay: #131924;
+    --overlay-foreground: #edf2f7;
+    --muted: #8a9bb0;
+    --default: #1c2432;
+    --default-foreground: #e2e8f0;
+    --accent: #f5b014;
+    --accent-foreground: #0b0e11;
+    --focus: #f5b014;
+    --border: rgba(255, 255, 255, 0.085);
+    --separator: rgba(255, 255, 255, 0.075);
+    --field-background: #0e131c;
+    --field-foreground: #edf2f7;
+    --field-placeholder: #6b7d92;
+    --field-border: rgba(255, 255, 255, 0.11);
+    --segment: #202a3a;
+    --segment-foreground: #f8fafc;
+    --success: #10b981;
+    --warning: #f59e0b;
+    --danger: #ef4444;
+  }
+
+  html,
+  body {
+    font-family: "Space Grotesk", "Noto Sans SC", "PingFang SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    min-height: 100%;
+  }
+
+  /* Hide ugly native browser number spinners */
+  input[type="number"]::-webkit-inner-spin-button,
+  input[type="number"]::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+  input[type="number"] {
+    -moz-appearance: textfield;
+    appearance: textfield;
+  }
+}
+
+@layer components {
+  /* Unified HeroUI button sizing & optical edge balance on dark obsidian surfaces */
+  .button {
+    @apply h-9 px-4 text-[13.5px] font-medium;
+  }
+
+  .button--sm {
+    @apply h-8 px-3 text-[13px];
+  }
+
+  .button--icon-only.button--sm {
+    @apply h-8 w-8 px-0;
+  }
+
+  .button--primary {
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  }
+
+  .button--secondary {
+    --button-fg: #e2e8f0;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.11);
+  }
+
+  .button--danger-soft {
+    box-shadow: inset 0 0 0 1px rgba(244, 63, 94, 0.22);
+  }
+}
+
+.app-canvas {
+  min-height: 100vh;
+  background-color: #07090d;
+  background-image:
+    radial-gradient(ellipse 75% 360px at 50% -110px, rgba(245, 176, 20, 0.13), transparent 72%),
+    radial-gradient(circle at 86% 12%, rgba(56, 189, 248, 0.06), transparent 40%),
+    radial-gradient(rgba(255, 255, 255, 0.032) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 24px 24px;
+}
+
+.font-mono-num {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.bento-surface {
+  background: linear-gradient(180deg, rgba(20, 26, 36, 0.92), rgba(13, 17, 24, 0.95));
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.055),
+    0 12px 32px rgba(0, 0, 0, 0.28);
+}
+
+.bento-gold-top {
+  position: relative;
+}
+.bento-gold-top::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 18px;
+  right: 18px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(245, 176, 20, 0.58), transparent);
+  pointer-events: none;
+}
+
+.glass-topbar {
+  background: rgba(14, 18, 26, 0.78);
+  backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.085);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 10px 30px rgba(0, 0, 0, 0.3);
+}
+
+@keyframes pulseLive {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.55);
+  }
+  50% {
+    box-shadow: 0 0 0 5px rgba(52, 211, 153, 0);
+  }
+}
+
+.live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background: #34d399;
+  display: inline-block;
+  animation: pulseLive 2.4s infinite;
+}
+
+/* PUBG First-Screen Tactical Drop Loader */
+@keyframes pubgZoneShrink {
+  0% {
+    transform: scale(1.04);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.92;
+  }
+  82% {
+    transform: scale(0.53);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(0.52);
+    opacity: 0;
+  }
+}
+
+@keyframes pubgPlaneFly {
+  0% {
+    transform: translate(22px, 134px) rotate(-33.3deg);
+    opacity: 0;
+  }
+  10% {
+    opacity: 0.95;
+  }
+  88% {
+    opacity: 0.95;
+  }
+  100% {
+    transform: translate(158px, 46px) rotate(-33.3deg);
+    opacity: 0;
+  }
+}
+
+@keyframes pubgCrateSway {
+  0%,
+  100% {
+    transform: translateY(-4px) rotate(-4.5deg);
+  }
+  50% {
+    transform: translateY(3px) rotate(4.5deg);
+  }
+}
+
+@keyframes pubgDropRipple {
+  0% {
+    transform: scale(0.55);
+    opacity: 0.85;
+  }
+  100% {
+    transform: scale(1.6);
+    opacity: 0;
+  }
+}
+
+@keyframes pubgFlareSmoke {
+  0%,
+  100% {
+    transform: translateY(2px) scale(0.92);
+    opacity: 0.55;
+  }
+  50% {
+    transform: translateY(-6px) scale(1.12);
+    opacity: 0.9;
+  }
+}
+
+@keyframes pubgLoadSweep {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(270%);
+  }
+}
+
+@keyframes dashboardReveal {
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.pubg-blue-zone {
+  transform-box: view-box;
+  transform-origin: 90px 92px;
+  animation: pubgZoneShrink 2.8s cubic-bezier(0.35, 0, 0.2, 1) infinite;
+}
+
+.pubg-plane {
+  animation: pubgPlaneFly 3.4s linear infinite;
+}
+
+.pubg-crate-sway {
+  transform-box: view-box;
+  transform-origin: 90px 52px;
+  animation: pubgCrateSway 2.4s ease-in-out infinite;
+}
+
+.pubg-drop-ripple {
+  transform-box: view-box;
+  transform-origin: 90px 120px;
+  animation: pubgDropRipple 1.9s ease-out infinite;
+}
+
+.pubg-flare-smoke {
+  transform-box: view-box;
+  transform-origin: 90px 113px;
+  animation: pubgFlareSmoke 2.2s ease-in-out infinite;
+}
+
+.pubg-load-sweep {
+  animation: pubgLoadSweep 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.dashboard-reveal {
+  animation: dashboardReveal 0.34s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-dot,
+  .pubg-blue-zone,
+  .pubg-plane,
+  .pubg-crate-sway,
+  .pubg-drop-ripple,
+  .pubg-flare-smoke,
+  .pubg-load-sweep,
+  .dashboard-reveal {
+    animation: none;
+  }
+}
+
+/* Custom sleek dark scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.24);
+}

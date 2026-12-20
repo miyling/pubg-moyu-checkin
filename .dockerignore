@@ -1,0 +1,16 @@
+.git
+.gitignore
+.wrangler
+.vite
+node_modules
+dist
+data
+coverage
+env
+.env
+.env.*
+.dev.vars
+*.log
+*.tsbuildinfo
+.DS_Store
+*-members.txt

@@ -4,6 +4,11 @@ env
 .env.*
 .dev.vars
 !.dev.vars.example
+!.env.docker.example
+
+# Local SQLite runtime data & personal member lists
+data/
+*-members.txt
 
 # Dependencies & build output
 node_modules/
@@ -13,5 +18,6 @@ dist/
 
 # Logs & OS files
 *.log
+*.tsbuildinfo
 .DS_Store
 coverage/

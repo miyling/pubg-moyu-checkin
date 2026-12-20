@@ -1,0 +1,289 @@
+export type ActivityStatus = 'active' | 'warning' | 'inactive' | 'critical' | 'unknown';
+
+export type MemberRole = 'leader' | 'officer' | 'member';
+
+export type ClanMembershipStatus = 'in_clan' | 'left' | 'unknown';
+
+export type BanType = 'Innocent' | 'TemporaryBan' | 'PermanentBan' | string;
+
+export type ClanEventType =
+  | 'chicken_dinner'
+  | 'left_clan'
+  | 'joined_clan'
+  | 'member_count_change'
+  | 'clan_level_up'
+  | 'renamed'
+  | 'banned'
+  | 'unbanned'
+  | 'comeback';
+
+export type EventSeverity = 'celebration' | 'info' | 'warning' | 'critical';
+
+export interface ClanConfigDTO {
+  clanId: string;
+  clanName: string;
+  clanTag: string;
+  clanLevel: number;
+  clanMemberCount: number;
+  clanSyncedAt: string | null;
+  shard: string;
+  activeDaysThreshold: number;
+  warningDaysThreshold: number;
+  criticalDaysThreshold: number;
+  scoreMatchWeight: number;
+  scoreHourWeight: number;
+  scoreSquadBonus: number;
+  rateLimitLimit: number;
+  rateLimitRemaining: number | null;
+  rateLimitReset: number | null;
+  pendingMatchesCount: number;
+  lastSyncAt: string | null;
+  apiConfigured: boolean;
+}
+
+export interface ScoreBreakdown {
+  total: number;
+  matchPts: number;
+  hourPts: number;
+  squadPts: number;
+}
+
+export interface DailyHeatCell {
+  date: string; // YYYY-MM-DD (UTC+8)
+  matches: number;
+  squad: number;
+  wins: number;
+}
+
+export interface MemberSummaryDTO {
+  accountId: string;
+  currentName: string;
+  previousNames: string[];
+  nickname: string;
+  role: MemberRole;
+  clanId: string;
+  clanStatus: ClanMembershipStatus;
+  banType: BanType;
+  status: ActivityStatus;
+  lastMatchAt: string | null;
+  firstSeenAt: string;
+  lastSyncedAt: string | null;
+  inactiveHours: number | null;
+  inactiveDays: number | null;
+  firstSeenDaysAgo: number;
+  matches14d: number;
+  squadMatches14d: number;
+  wins14d: number;
+  hours14d: number;
+  matches30d: number;
+  score: ScoreBreakdown;
+  spark14: DailyHeatCell[];
+  hasAnomaly: boolean;
+  // Admin-only private fields (NEVER populated for public visitors!)
+  isExempt?: boolean;
+  exemptReason?: string;
+  exemptUntil?: string;
+}
+
+export interface MemberMatchItemDTO {
+  matchId: string;
+  matchCreatedAt: string;
+  gameMode: string;
+  matchType: string;
+  mapName: string;
+  mapLabel: string;
+  timeSurvived: number;
+  kills: number;
+  assists: number;
+  damageDealt: number;
+  winPlace: number;
+  won: boolean;
+  clanTeammates: string[];
+  isClanSquad: boolean;
+}
+
+export interface ClanEventDTO {
+  id: number;
+  eventType: ClanEventType;
+  severity: EventSeverity;
+  accountId: string | null;
+  actorNames: string[];
+  title: string;
+  detail: string;
+  meta: Record<string, unknown>;
+  occurredAt: string;
+}
+
+export interface MemberDetailDTO extends MemberSummaryDTO {
+  heatmap30: DailyHeatCell[];
+  topMates: Array<{ name: string; count: number }>;
+  recentMatches: MemberMatchItemDTO[];
+  events: ClanEventDTO[];
+}
+
+export interface DailyTrendPoint {
+  date: string; // YYYY-MM-DD
+  label: string; // M/D
+  activePlayers: number;
+  totalMatches: number;
+  squadMatches: number;
+  wins: number;
+}
+
+export interface SquadPairDTO {
+  memberA: string;
+  memberB: string;
+  matches: number;
+  wins: number;
+}
+
+export interface DashboardSummaryDTO {
+  totalMembers: number;
+  activeCount: number;
+  warningCount: number;
+  inactiveCount: number;
+  criticalCount: number;
+  unknownCount: number;
+  overdueCount: number;
+  anomalyCount: number;
+  activeRate: number;
+  squadMatches14d: number;
+  squadPersonTimes14d: number;
+  wins14d: number;
+}
+
+export interface DashboardPayload {
+  isAdmin: boolean;
+  config: ClanConfigDTO;
+  summary: DashboardSummaryDTO;
+  members: MemberSummaryDTO[];
+  dailyTrend: DailyTrendPoint[];
+  recentWins: ClanEventDTO[];
+  recentEvents: ClanEventDTO[];
+  squadPairs: SquadPairDTO[];
+  // Admin-only private summary count & list
+  protectedMembers?: Array<{
+    accountId: string;
+    currentName: string;
+    nickname: string;
+    exemptReason: string;
+    exemptUntil: string;
+  }>;
+}
+
+export interface SyncRunDTO {
+  id: number;
+  triggerType: string;
+  playersSynced: number;
+  matchesQueued: number;
+  matchesFetched: number;
+  eventsCreated: number;
+  rateLimitRemaining: number | null;
+  status: string;
+  message: string;
+  startedAt: string;
+  finishedAt: string;
+}
+
+export interface SyncStepResult {
+  status: 'ok' | 'rate_limited' | 'partial' | 'error';
+  playersSynced: number;
+  matchesQueued: number;
+  matchesFetched: number;
+  eventsCreated: number;
+  pendingMatchesRemaining: number;
+  staleMembersRemaining: number;
+  rateLimitRemaining: number | null;
+  rateLimitReset: number | null;
+  message: string;
+}
+
+export interface DiscoveredTeammateDTO {
+  accountId: string;
+  lastName: string;
+  matchesWithClan: number;
+  lastPlayedAt: string;
+  sampleClanMates: string[];
+  detectedClanId: string;
+  inBoundClan: boolean;
+}
+
+export interface SeasonOptionDTO {
+  seasonId: string;
+  label: string;
+  shortLabel: string;
+  seasonNumber: number;
+  isCurrent: boolean;
+  isLifetime: boolean;
+  hasRanked: boolean;
+}
+
+export interface NormalModeStatDTO {
+  mode: string;
+  label: string;
+  roundsPlayed: number;
+  wins: number;
+  top10s: number;
+  kills: number;
+  assists: number;
+  deaths: number;
+  headshotKills: number;
+  dBNOs: number;
+  revives: number;
+  damageDealt: number;
+  longestKill: number;
+  timeSurvived: number;
+  kd: number;
+  kda: number;
+  adr: number;
+  winRate: number;
+  top10Rate: number;
+  headshotRate: number;
+  avgSurvivedSec: number;
+}
+
+export interface RankedModeStatDTO {
+  mode: string;
+  label: string;
+  currentTier: string;
+  currentSubTier: string;
+  currentTierLabel: string;
+  currentRankPoint: number;
+  bestTier: string;
+  bestSubTier: string;
+  bestTierLabel: string;
+  bestRankPoint: number;
+  roundsPlayed: number;
+  wins: number;
+  kills: number;
+  assists: number;
+  deaths: number;
+  headshotKills: number;
+  dBNOs: number;
+  revives: number;
+  damageDealt: number;
+  avgRank: number;
+  kd: number;
+  kda: number;
+  adr: number;
+  winRate: number;
+  top10Rate: number;
+  headshotRate: number;
+  avgSurvivedSec: number;
+}
+
+export interface MemberSeasonStatsDTO {
+  accountId: string;
+  seasonId: string;
+  seasonLabel: string;
+  isCurrent: boolean;
+  isLifetime: boolean;
+  isFinal: boolean;
+  fetchedAt: string | null;
+  fromCache: boolean;
+  rateLimited?: boolean;
+  error?: string;
+  normalModes: NormalModeStatDTO[];
+  rankedModes: RankedModeStatDTO[];
+  seasons: SeasonOptionDTO[];
+}

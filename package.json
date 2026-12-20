@@ -1,0 +1,47 @@
+{
+  "name": "pubg-moyu-checkin",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "packageManager": "pnpm@12.21.0",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "build:node": "tsc -b && BUILD_TARGET=node vite build && esbuild server/index.ts --bundle --platform=node --format=esm --target=node22 --external:node:* --outfile=dist/server/index.mjs",
+    "start:node": "node --use-env-proxy dist/server/index.mjs",
+    "preview": "vite build && wrangler dev",
+    "deploy": "pnpm build && wrangler deploy",
+    "typecheck": "tsc -b --noEmit",
+    "test": "vitest run",
+    "db:migrate:local": "wrangler d1 migrations apply pubg-moyu-checkin-db --local",
+    "db:migrate:remote": "wrangler d1 migrations apply pubg-moyu-checkin-db --remote"
+  },
+  "dependencies": {
+    "@heroui/react": "^3.2.9",
+    "@heroui/styles": "^3.2.9",
+    "@internationalized/date": "^3.12.4",
+    "hono": "^4.7.6",
+    "lucide-react": "^0.511.0",
+    "react": "^19.1.0",
+    "react-aria": "^3.54.0",
+    "react-aria-components": "^1.23.0",
+    "react-dom": "^19.1.0",
+    "react-is": "^19.1.0",
+    "recharts": "^3.11.3"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^1.72.3",
+    "@cloudflare/workers-types": "^4.20250428.0",
+    "@tailwindcss/vite": "^4.1.11",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.1.2",
+    "@types/react-dom": "^19.1.2",
+    "@vitejs/plugin-react": "^4.5.2",
+    "esbuild": "^0.28.2",
+    "tailwindcss": "^4.1.11",
+    "typescript": "^5.8.3",
+    "vite": "^7.0.0",
+    "vitest": "^3.2.4",
+    "wrangler": "^4.22.0"
+  }
+}

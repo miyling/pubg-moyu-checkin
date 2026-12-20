@@ -1,0 +1,18 @@
+services:
+  pubg-moyu-checkin:
+    image: ghcr.io/miyling/pubg-moyu-checkin:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: pubg-moyu-checkin
+    restart: unless-stopped
+    ports:
+      - "${APP_PORT:-3000}:3000"
+    env_file:
+      - .env
+    environment:
+      - PORT=3000
+      - HOST=0.0.0.0
+      - DATA_DIR=/data
+    volumes:
+      - ./data:/data
