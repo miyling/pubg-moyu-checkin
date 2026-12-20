@@ -99,20 +99,20 @@ export function PurgeExportModal({
                 </div>
 
                 <Checkbox isSelected={includeLeft} onChange={setIncludeLeft}>
-                  <Checkbox.Control>
-                    <Checkbox.Indicator />
-                  </Checkbox.Control>
-                  <Checkbox.Content className="text-xs text-slate-200">
-                    包含已离队/封禁
+                  <Checkbox.Content className="gap-2 text-xs text-slate-200">
+                    <Checkbox.Control>
+                      <Checkbox.Indicator />
+                    </Checkbox.Control>
+                    <span>包含已离队/封禁</span>
                   </Checkbox.Content>
                 </Checkbox>
 
                 <Checkbox isSelected={includeUnknown} onChange={setIncludeUnknown}>
-                  <Checkbox.Control>
-                    <Checkbox.Indicator />
-                  </Checkbox.Control>
-                  <Checkbox.Content className="text-xs text-slate-200">
-                    包含无近14天记录
+                  <Checkbox.Content className="gap-2 text-xs text-slate-200">
+                    <Checkbox.Control>
+                      <Checkbox.Indicator />
+                    </Checkbox.Control>
+                    <span>包含无近14天记录</span>
                   </Checkbox.Content>
                 </Checkbox>
               </div>
@@ -120,12 +120,14 @@ export function PurgeExportModal({
               {isAdmin && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-slate-500/35 bg-white/[0.025] px-3 py-2 text-xs">
                   <Checkbox isSelected={excludeProtected} onChange={setExcludeProtected}>
-                    <Checkbox.Control>
-                      <Checkbox.Indicator />
-                    </Checkbox.Control>
-                    <Checkbox.Content className="inline-flex items-center gap-1.5 text-xs text-slate-200">
-                      <Shield className="h-3.5 w-3.5 text-amber-400" />
-                      自动跳过内部保护成员（仅管理员可见）
+                    <Checkbox.Content className="gap-2 text-xs text-slate-200">
+                      <Checkbox.Control>
+                        <Checkbox.Indicator />
+                      </Checkbox.Control>
+                      <span className="inline-flex items-center gap-1.5">
+                        <Shield className="h-3.5 w-3.5 text-amber-400" />
+                        自动跳过内部保护成员（仅管理员可见）
+                      </span>
                     </Checkbox.Content>
                   </Checkbox>
                   <span className="font-mono-num text-slate-400">

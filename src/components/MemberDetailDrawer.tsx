@@ -397,10 +397,15 @@ export function MemberDetailDrawer({
 
                   {/* Admin-Only Private Protection & Remark Editor (NEVER rendered for public visitors) */}
                   {isAdmin && (
-                    <div className="rounded-2xl border border-dashed border-slate-500/35 bg-white/[0.025] p-4 space-y-3">
-                      <div className="flex items-center gap-1.5 text-xs font-bold text-slate-200">
-                        <Shield className="h-3.5 w-3.5 text-amber-400" />
-                        管理员私密配置（受保护状态前台完全不可见）
+                    <div className="rounded-2xl border border-dashed border-slate-500/35 bg-white/[0.025] p-4 space-y-3.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 text-xs font-bold text-slate-200">
+                          <Shield className="h-3.5 w-3.5 text-amber-400" />
+                          <span>管理员私密配置</span>
+                        </div>
+                        <span className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[10.5px] font-medium text-slate-400">
+                          受保护状态前台完全不可见
+                        </span>
                       </div>
 
                       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -436,32 +441,70 @@ export function MemberDetailDrawer({
                         </div>
                       </div>
 
-                      <Switch isSelected={isExempt} onChange={setIsExempt}>
-                        <Switch.Control>
-                          <Switch.Thumb />
-                        </Switch.Control>
-                        <Switch.Content className="text-xs text-slate-200">
-                          纳入内部免清保护（前台无任何标记，仅管理导出清人名单时默认静默跳过）
-                        </Switch.Content>
-                      </Switch>
+                      <div
+                        className={`rounded-xl border px-3.5 py-3 transition-colors space-y-3 ${
+                          isExempt
+                            ? 'border-amber-400/35 bg-amber-400/[0.07]'
+                            : 'border-white/[0.09] bg-black/20 hover:border-white/16'
+                        }`}
+                      >
+                        <Switch
+                          size="lg"
+                          isSelected={isExempt}
+                          onChange={setIsExempt}
+                          className="w-full"
+                        >
+                          <Switch.Content className="flex w-full items-center justify-between gap-3">
+                            <div className="min-w-0 flex-1 space-y-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <Label className="text-[13px] font-semibold text-slate-100">
+                                  纳入内部免清保护
+                                </Label>
+                                <span
+                                  className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-medium ${
+                                    isExempt
+                                      ? 'border-amber-400/35 bg-amber-400/15 text-amber-200'
+                                      : 'border-white/10 bg-white/[0.05] text-slate-300'
+                                  }`}
+                                >
+                                  前台无任何标记
+                                </span>
+                              </div>
+                              <p className="text-[11.5px] leading-relaxed text-slate-400">
+                                仅管理员导出清人名单时默认静默跳过，不会对成员公开展示
+                              </p>
+                            </div>
+                            <Switch.Control
+                              className={`shrink-0 ${
+                                isExempt
+                                  ? 'shadow-[0_0_12px_rgba(245,176,20,0.3)]'
+                                  : 'ring-1 ring-white/14'
+                              }`}
+                            >
+                              <Switch.Thumb />
+                            </Switch.Control>
+                          </Switch.Content>
+                        </Switch>
 
-                      {isExempt && (
-                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                          <Input
-                            value={exemptReason}
-                            onChange={(e) => setExemptReason(e.target.value)}
-                            placeholder="内部备忘原因（仅管理可见）"
-                            className="sm:col-span-2"
-                            fullWidth
-                          />
-                          <Input
-                            type="date"
-                            value={exemptUntil}
-                            onChange={(e) => setExemptUntil(e.target.value)}
-                            fullWidth
-                          />
-                        </div>
-                      )}
+                        {isExempt && (
+                          <div className="grid grid-cols-1 gap-2 border-t border-white/[0.08] pt-3 sm:grid-cols-3">
+                            <Input
+                              value={exemptReason}
+                              onChange={(e) => setExemptReason(e.target.value)}
+                              placeholder="内部备忘原因（仅管理可见）"
+                              className="sm:col-span-2"
+                              fullWidth
+                            />
+                            <Input
+                              type="date"
+                              aria-label="保护截止日期"
+                              value={exemptUntil}
+                              onChange={(e) => setExemptUntil(e.target.value)}
+                              fullWidth
+                            />
+                          </div>
+                        )}
+                      </div>
 
                       <div className="flex items-center justify-between gap-2 pt-1">
                         <Button

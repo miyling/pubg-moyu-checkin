@@ -243,18 +243,53 @@ export function MemberAdminQuickActions({
                 </Select>
               </div>
 
-              <div className="rounded-xl border border-dashed border-slate-500/30 bg-white/[0.02] p-2.5 space-y-2.5">
-                <Switch isSelected={isExempt} onChange={setIsExempt}>
-                  <Switch.Control>
-                    <Switch.Thumb />
-                  </Switch.Control>
-                  <Switch.Content className="text-xs text-slate-200">
-                    内部免清保护（前台不可见）
+              <div
+                className={`rounded-xl border p-3 transition-colors space-y-2.5 ${
+                  isExempt
+                    ? 'border-amber-400/35 bg-amber-400/[0.07]'
+                    : 'border-dashed border-slate-500/35 bg-white/[0.02] hover:border-white/16'
+                }`}
+              >
+                <Switch
+                  size="lg"
+                  isSelected={isExempt}
+                  onChange={setIsExempt}
+                  className="w-full"
+                >
+                  <Switch.Content className="flex w-full items-center justify-between gap-2.5">
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Label className="text-xs font-semibold text-slate-100">
+                          纳入内部免清保护
+                        </Label>
+                        <span
+                          className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-medium ${
+                            isExempt
+                              ? 'border-amber-400/35 bg-amber-400/15 text-amber-200'
+                              : 'border-white/10 bg-white/[0.05] text-slate-300'
+                          }`}
+                        >
+                          前台不可见
+                        </span>
+                      </div>
+                      <p className="text-[11px] leading-snug text-slate-400">
+                        导出清人名单时默认静默跳过
+                      </p>
+                    </div>
+                    <Switch.Control
+                      className={`shrink-0 ${
+                        isExempt
+                          ? 'shadow-[0_0_12px_rgba(245,176,20,0.3)]'
+                          : 'ring-1 ring-white/14'
+                      }`}
+                    >
+                      <Switch.Thumb />
+                    </Switch.Control>
                   </Switch.Content>
                 </Switch>
 
                 {isExempt && (
-                  <div className="space-y-2">
+                  <div className="space-y-2 border-t border-white/[0.08] pt-2.5">
                     <Input
                       value={exemptReason}
                       onChange={(e) => setExemptReason(e.target.value)}
