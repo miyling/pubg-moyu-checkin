@@ -40,6 +40,11 @@ export interface ParsedParticipant {
   damageDealt: number;
   timeSurvived: number;
   winPlace: number;
+  dbnos?: number;
+  headshotKills?: number;
+  revives?: number;
+  longestKill?: number;
+  deathType?: string;
 }
 
 export interface ParsedMatch {
@@ -254,6 +259,11 @@ export function parseMatchPayload(raw: Record<string, unknown>): ParsedMatch {
       damageDealt: Number(stats.damageDealt ?? 0),
       timeSurvived: Number(stats.timeSurvived ?? 0),
       winPlace: Number(stats.winPlace ?? 0),
+      dbnos: Number(stats.DBNOs ?? stats.dBNOs ?? 0),
+      headshotKills: Number(stats.headshotKills ?? 0),
+      revives: Number(stats.revives ?? 0),
+      longestKill: Number(stats.longestKill ?? 0),
+      deathType: String(stats.deathType ?? ''),
     });
   }
 

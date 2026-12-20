@@ -17,6 +17,7 @@ import {
   type RateLimitInfo,
 } from './pubg';
 import { evaluateComebackGap, isBattleRoyaleWinEligible, isValidActivityMatch } from './scoring';
+import { buildRosterUpsertStatements } from './rosters';
 import { trickleRefreshMemberSeasonStats } from './seasons';
 
 interface MemberSyncRow {
@@ -314,6 +315,20 @@ export async function ingestParsedMatch(
       }
     }
   }
+
+  // 1b. Persist full squad/roster participants for every roster containing tracked members
+  const trackedRosterKeys = new Set<string>();
+  for (const p of trackedParticipants) {
+    trackedRosterKeys.add(p.rosterId || p.accountId);
+  }
+  const rosterParticipantsToCache: ParsedParticipant[] = [];
+  for (const rKey of trackedRosterKeys) {
+    const peers = byRoster.get(rKey) ?? [];
+    for (const peer of peers) {
+      rosterParticipantsToCache.push(peer);
+    }
+  }
+  batchStmts.push(...buildRosterUpsertStatements(db, parsed.matchId, rosterParticipantsToCache));
 
   // 2. Strictly per-clan Chicken Dinner grouping & Discovered Teammates recording
   const winningRostersByClan = new Map<number, Map<string, ParsedParticipant[]>>();

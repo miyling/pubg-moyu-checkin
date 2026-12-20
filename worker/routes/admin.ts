@@ -424,6 +424,9 @@ adminRoutes.delete('/clans/:id', async (c) => {
       'DELETE FROM member_matches WHERE account_id NOT IN (SELECT DISTINCT account_id FROM members)'
     ),
     c.env.DB.prepare(
+      'DELETE FROM match_roster_members WHERE match_id NOT IN (SELECT DISTINCT match_id FROM member_matches)'
+    ),
+    c.env.DB.prepare(
       'DELETE FROM member_season_stats WHERE account_id NOT IN (SELECT DISTINCT account_id FROM members)'
     ),
   ]);

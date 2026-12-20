@@ -356,6 +356,7 @@ export default function App() {
             clanKey={activeClanSlug}
             isAdmin={data.isAdmin}
             onClose={() => setSelectedMemberId(null)}
+            onSelectMember={setSelectedMemberId}
             onMutated={() => loadDashboard(true)}
           />
 

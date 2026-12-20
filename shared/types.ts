@@ -119,6 +119,44 @@ export interface MemberMatchItemDTO {
   isClanSquad: boolean;
 }
 
+export interface MatchRosterPlayerDTO {
+  accountId: string;
+  playerName: string;
+  nickname: string;
+  isSelf: boolean;
+  isClanMember: boolean;
+  kills: number;
+  assists: number;
+  dbnos: number;
+  headshotKills: number;
+  revives: number;
+  damageDealt: number;
+  timeSurvived: number;
+  longestKill: number;
+  winPlace: number;
+  deathType: string;
+}
+
+export interface MatchRosterDTO {
+  matchId: string;
+  rosterId: string;
+  winPlace: number;
+  won: boolean;
+  source: 'cache' | 'pubg_live' | 'fallback';
+  isComplete: boolean;
+  note?: string;
+  totals: {
+    kills: number;
+    assists: number;
+    dbnos: number;
+    headshotKills: number;
+    revives: number;
+    damageDealt: number;
+    maxTimeSurvived: number;
+  };
+  members: MatchRosterPlayerDTO[];
+}
+
 export interface ClanEventDTO {
   id: number;
   eventType: ClanEventType;

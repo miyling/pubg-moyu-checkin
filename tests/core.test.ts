@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
-import type { DashboardPayload, MemberDetailDTO } from '../shared/types';
+import type { DashboardPayload, MatchRosterDTO, MemberDetailDTO } from '../shared/types';
 import { createSqliteD1 } from '../server/d1-sqlite';
 import type { WorkerEnv } from '../worker/env';
 import { app } from '../worker/index';
@@ -17,6 +17,7 @@ import {
 import type { ClanDbRow } from '../worker/lib/clans';
 import { getMapLabel, toShanghaiDateString } from '../worker/lib/maps';
 import { parseMatchPayload, parseRateLimitHeaders, type ParsedMatch } from '../worker/lib/pubg';
+import { getMemberMatchRoster } from '../worker/lib/rosters';
 import {
   classifyActivityStatus,
   computeContributionScore,
@@ -151,6 +152,11 @@ describe('PUBG match parser & helpers', () => {
               name: 'Squad_Kestrel',
               kills: 5,
               assists: 2,
+              DBNOs: 4,
+              headshotKills: 2,
+              revives: 1,
+              longestKill: 186.4,
+              deathType: 'alive',
               damageDealt: 780.4,
               timeSurvived: 1620,
               winPlace: 1,
@@ -192,6 +198,11 @@ describe('PUBG match parser & helpers', () => {
     expect(parsed.participants).toHaveLength(2);
     expect(parsed.participants[0].rosterId).toBe('roster-win');
     expect(parsed.participants[0].rosterWon).toBe(true);
+    expect(parsed.participants[0].dbnos).toBe(4);
+    expect(parsed.participants[0].headshotKills).toBe(2);
+    expect(parsed.participants[0].revives).toBe(1);
+    expect(parsed.participants[0].longestKill).toBeCloseTo(186.4);
+    expect(parsed.participants[0].deathType).toBe('alive');
     expect(parsed.participants[1].accountId).toBe('account.p2');
   });
 
@@ -826,6 +837,314 @@ describe('multi-clan isolation, strict per-clan squad stats & CRUD API', () => {
         'Charlie',
       ]);
       expect(aliceInC2.recentMatches.find((m) => m.matchId === 'match-c1-squad')?.clanTeammates).toEqual([]);
+    } finally {
+      close();
+    }
+  });
+
+  it('serves cached match rosters with strict per-clan isolation, lazy PUBG backfill, and >14d fallback', async () => {
+    const { db, close, req } = await createTestHarness();
+    try {
+      await req('/api/admin/clans', {
+        method: 'POST',
+        admin: true,
+        body: { mode: 'manual', clanName: 'Beta Squad', clanTag: 'BETA', slug: 'beta' },
+      });
+
+      const nowIso = new Date().toISOString();
+      const firstSeenIso = new Date(Date.now() - 10 * 24 * 3600 * 1000).toISOString();
+      const matchIso = new Date(Date.now() - 3 * 3600 * 1000).toISOString();
+
+      await db.batch([
+        db
+          .prepare(
+            `INSERT INTO members (managed_clan_id, account_id, current_name, nickname, first_seen_at, created_at, updated_at)
+             VALUES (1, 'account.alice', 'Alice', '突击手', ?, ?, ?)`
+          )
+          .bind(firstSeenIso, nowIso, nowIso),
+        db
+          .prepare(
+            `INSERT INTO members (managed_clan_id, account_id, current_name, nickname, first_seen_at, created_at, updated_at)
+             VALUES (1, 'account.bob', 'Bob', '狙击手', ?, ?, ?)`
+          )
+          .bind(firstSeenIso, nowIso, nowIso),
+        db
+          .prepare(
+            `INSERT INTO members (managed_clan_id, account_id, current_name, first_seen_at, created_at, updated_at)
+             VALUES (2, 'account.charlie', 'Charlie', ?, ?, ?)`
+          )
+          .bind(firstSeenIso, nowIso, nowIso),
+        db
+          .prepare(
+            `INSERT INTO matches (match_id, shard, status, priority, discovered_at, source_clan_id)
+             VALUES ('match-roster-cached', 'steam', 'pending', 100, ?, 1)`
+          )
+          .bind(nowIso),
+      ]);
+
+      const clansRes = await db.prepare('SELECT * FROM clans').all<ClanDbRow>();
+      const clanById = new Map((clansRes.results ?? []).map((c) => [c.id, c]));
+      const allMembers =
+        (
+          await db
+            .prepare(
+              'SELECT managed_clan_id, account_id, current_name, last_match_at, first_seen_at FROM members'
+            )
+            .all<TrackedMemberMatchRef>()
+        ).results ?? [];
+
+      const cachedMatch: ParsedMatch = {
+        matchId: 'match-roster-cached',
+        createdAt: matchIso,
+        duration: 1620,
+        gameMode: 'squad',
+        matchType: 'official',
+        mapName: 'Baltic_Main',
+        isCustomMatch: false,
+        participants: [
+          {
+            participantId: 'p1',
+            accountId: 'account.alice',
+            name: 'Alice',
+            rosterId: 'roster-win-1',
+            rosterWon: true,
+            kills: 6,
+            assists: 2,
+            dbnos: 5,
+            headshotKills: 2,
+            revives: 1,
+            longestKill: 215,
+            deathType: 'alive',
+            damageDealt: 640,
+            timeSurvived: 1620,
+            winPlace: 1,
+          },
+          {
+            participantId: 'p2',
+            accountId: 'account.bob',
+            name: 'Bob',
+            rosterId: 'roster-win-1',
+            rosterWon: true,
+            kills: 4,
+            assists: 3,
+            dbnos: 3,
+            headshotKills: 1,
+            revives: 2,
+            longestKill: 320,
+            deathType: 'alive',
+            damageDealt: 780,
+            timeSurvived: 1620,
+            winPlace: 1,
+          },
+          {
+            participantId: 'p3',
+            accountId: 'account.charlie',
+            name: 'Charlie',
+            rosterId: 'roster-win-1',
+            rosterWon: true,
+            kills: 1,
+            assists: 1,
+            dbnos: 1,
+            headshotKills: 0,
+            revives: 0,
+            longestKill: 45,
+            deathType: 'byplayer',
+            damageDealt: 210,
+            timeSurvived: 1120,
+            winPlace: 1,
+          },
+          {
+            participantId: 'p4',
+            accountId: 'account.pub',
+            name: 'RandomPub',
+            rosterId: 'roster-win-1',
+            rosterWon: true,
+            kills: 0,
+            assists: 1,
+            dbnos: 0,
+            headshotKills: 0,
+            revives: 0,
+            longestKill: 0,
+            deathType: 'byzone',
+            damageDealt: 95,
+            timeSurvived: 840,
+            winPlace: 1,
+          },
+        ],
+      };
+
+      await ingestParsedMatch(db, cachedMatch, allMembers, clanById);
+
+      // 1. Public API returns cached full squad sorted by damage DESC with strict per-clan tagging
+      const rosterRes = await req(
+        '/api/members/account.alice/matches/match-roster-cached/roster?clan=clan-1'
+      );
+      expect(rosterRes.status).toBe(200);
+      const rosterDto = (await rosterRes.json()) as MatchRosterDTO;
+      expect(rosterDto.source).toBe('cache');
+      expect(rosterDto.isComplete).toBe(true);
+      expect(rosterDto.won).toBe(true);
+      expect(rosterDto.totals).toEqual({
+        kills: 11,
+        assists: 7,
+        dbnos: 9,
+        headshotKills: 3,
+        revives: 3,
+        damageDealt: 1725,
+        maxTimeSurvived: 1620,
+      });
+      // Sorted by damageDealt DESC: Bob (780) -> Alice (640) -> Charlie (210) -> RandomPub (95)
+      expect(rosterDto.members.map((m) => m.accountId)).toEqual([
+        'account.bob',
+        'account.alice',
+        'account.charlie',
+        'account.pub',
+      ]);
+      // Strict per-clan isolation: Bob & Alice are in Clan 1; Charlie (Clan 2) & RandomPub are NOT
+      expect(rosterDto.members.map((m) => [m.accountId, m.isSelf, m.isClanMember])).toEqual([
+        ['account.bob', false, true],
+        ['account.alice', true, true],
+        ['account.charlie', false, false],
+        ['account.pub', false, false],
+      ]);
+      expect(rosterDto.members[0].nickname).toBe('狙击手');
+
+      // Cross-clan access guard: Alice is not in beta -> 404
+      const wrongClanRes = await req(
+        '/api/members/account.alice/matches/match-roster-cached/roster?clan=beta'
+      );
+      expect(wrongClanRes.status).toBe(404);
+
+      // 2. Legacy match (present in member_matches, absent in match_roster_members) -> lazy backfill & cache
+      await db.batch([
+        db
+          .prepare(
+            `INSERT INTO matches (match_id, shard, status, priority, discovered_at, source_clan_id)
+             VALUES ('match-legacy-live', 'steam', 'fetched', 0, ?, 1)`
+          )
+          .bind(nowIso),
+        db
+          .prepare(
+            `INSERT INTO member_matches
+              (match_id, account_id, match_created_at, match_date, game_mode, match_type, map_name,
+               is_valid_activity, roster_id, clan_teammates, is_clan_squad, time_survived, kills, assists,
+               damage_dealt, win_place, won)
+             VALUES ('match-legacy-live', 'account.alice', ?, '2026-12-20', 'duo', 'official', 'Desert_Main',
+                     1, 'roster-legacy', '[]', 0, 1200, 3, 1, 410, 4, 0)`
+          )
+          .bind(matchIso),
+      ]);
+
+      let fetchCalls = 0;
+      const mockFetch = async (): Promise<ParsedMatch | null> => {
+        fetchCalls++;
+        return {
+          matchId: 'match-legacy-live',
+          createdAt: matchIso,
+          duration: 1500,
+          gameMode: 'duo',
+          matchType: 'official',
+          mapName: 'Desert_Main',
+          isCustomMatch: false,
+          participants: [
+            {
+              participantId: 'lp1',
+              accountId: 'account.alice',
+              name: 'Alice',
+              rosterId: 'roster-legacy',
+              rosterWon: false,
+              kills: 3,
+              assists: 1,
+              dbnos: 2,
+              headshotKills: 1,
+              revives: 1,
+              longestKill: 140,
+              deathType: 'byplayer',
+              damageDealt: 410,
+              timeSurvived: 1200,
+              winPlace: 4,
+            },
+            {
+              participantId: 'lp2',
+              accountId: 'account.duoMate',
+              name: 'DuoStranger',
+              rosterId: 'roster-legacy',
+              rosterWon: false,
+              kills: 5,
+              assists: 2,
+              dbnos: 4,
+              headshotKills: 2,
+              revives: 0,
+              longestKill: 260,
+              deathType: 'byplayer',
+              damageDealt: 590,
+              timeSurvived: 1320,
+              winPlace: 4,
+            },
+          ],
+        };
+      };
+
+      const liveBackfill = await getMemberMatchRoster(db, {
+        managedClanId: 1,
+        accountId: 'account.alice',
+        matchId: 'match-legacy-live',
+        defaultShard: 'steam',
+        fetchMatch: mockFetch,
+      });
+      expect(fetchCalls).toBe(1);
+      expect(liveBackfill?.source).toBe('pubg_live');
+      expect(liveBackfill?.isComplete).toBe(true);
+      expect(liveBackfill?.members.map((m) => m.playerName)).toEqual(['DuoStranger', 'Alice']);
+
+      // Subsequent call hits DB cache directly with zero external fetch
+      const cachedSecond = await getMemberMatchRoster(db, {
+        managedClanId: 1,
+        accountId: 'account.alice',
+        matchId: 'match-legacy-live',
+        defaultShard: 'steam',
+        fetchMatch: mockFetch,
+      });
+      expect(fetchCalls).toBe(1);
+      expect(cachedSecond?.source).toBe('cache');
+      expect(cachedSecond?.members).toHaveLength(2);
+
+      // 3. Expired match (>14d, PUBG returns null) -> graceful fallback to local member_matches
+      await db.batch([
+        db
+          .prepare(
+            `INSERT INTO member_matches
+              (match_id, account_id, match_created_at, match_date, game_mode, match_type, map_name,
+               is_valid_activity, roster_id, clan_teammates, is_clan_squad, time_survived, kills, assists,
+               damage_dealt, win_place, won)
+             VALUES ('match-expired-old', 'account.alice', ?, '2026-11-20', 'squad', 'official', 'Baltic_Main',
+                     1, 'roster-old', '["Bob"]', 1, 1400, 2, 1, 300, 3, 0)`
+          )
+          .bind(matchIso),
+        db
+          .prepare(
+            `INSERT INTO member_matches
+              (match_id, account_id, match_created_at, match_date, game_mode, match_type, map_name,
+               is_valid_activity, roster_id, clan_teammates, is_clan_squad, time_survived, kills, assists,
+               damage_dealt, win_place, won)
+             VALUES ('match-expired-old', 'account.bob', ?, '2026-11-20', 'squad', 'official', 'Baltic_Main',
+                     1, 'roster-old', '["Alice"]', 1, 1450, 4, 0, 520, 3, 0)`
+          )
+          .bind(matchIso),
+      ]);
+
+      const fallbackRes = await getMemberMatchRoster(db, {
+        managedClanId: 1,
+        accountId: 'account.alice',
+        matchId: 'match-expired-old',
+        defaultShard: 'steam',
+        fetchMatch: async () => null,
+      });
+      expect(fallbackRes?.source).toBe('fallback');
+      expect(fallbackRes?.isComplete).toBe(false);
+      expect(fallbackRes?.note).toContain('14 天');
+      expect(fallbackRes?.members.map((m) => m.playerName)).toEqual(['Bob', 'Alice']);
+      expect(fallbackRes?.totals.damageDealt).toBe(820);
     } finally {
       close();
     }

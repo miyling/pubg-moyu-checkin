@@ -22,6 +22,7 @@ import {
   computeContributionScore,
   computeInactiveTiming,
 } from '../lib/scoring';
+import { getMemberMatchRoster } from '../lib/rosters';
 import { getMemberSeasonStats } from '../lib/seasons';
 import type { AppVars } from './auth';
 
@@ -729,6 +730,28 @@ publicRoutes.get('/members/:accountId/season-stats', async (c) => {
     shard: clan?.shard,
   });
   return c.json(stats);
+});
+
+publicRoutes.get('/members/:accountId/matches/:matchId/roster', async (c) => {
+  const accountId = c.req.param('accountId');
+  const matchId = c.req.param('matchId');
+  const clan = await resolveClan(c.env.DB, c.req.query('clan'));
+  if (!clan) {
+    return c.json({ error: '未找到指定战队' }, 404);
+  }
+
+  const roster = await getMemberMatchRoster(c.env.DB, {
+    managedClanId: clan.id,
+    accountId,
+    matchId,
+    defaultShard: clan.shard || c.env.DEFAULT_SHARD || 'steam',
+  });
+
+  if (!roster) {
+    return c.json({ error: '未找到该成员的对局记录' }, 404);
+  }
+
+  return c.json(roster);
 });
 
 publicRoutes.get('/events', async (c) => {

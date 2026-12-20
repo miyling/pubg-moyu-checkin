@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { Button, Chip } from '@heroui/react';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { Button, Chip, Spinner } from '@heroui/react';
 import {
   ChevronDown,
   ChevronUp,
@@ -10,7 +10,8 @@ import {
   Trophy,
   Users,
 } from 'lucide-react';
-import type { MemberMatchItemDTO } from '../../shared/types';
+import type { MatchRosterDTO, MemberMatchItemDTO } from '../../shared/types';
+import { api } from '../api/client';
 import {
   formatDateTime,
   formatDurationMMSS,
@@ -20,14 +21,84 @@ import {
 } from '../lib/format';
 
 interface RecentMatchesSectionProps {
+  accountId: string;
+  clanKey?: string;
   matches: MemberMatchItemDTO[];
+  onSelectMember?: (accountId: string) => void;
 }
 
 type MatchFilter = 'all' | 'squad' | 'top10';
 
-export function RecentMatchesSection({ matches }: RecentMatchesSectionProps) {
+function formatDeathType(deathType: string, won: boolean): string {
+  switch ((deathType || '').toLowerCase()) {
+    case 'alive':
+      return won ? '吃鸡存活' : '存活';
+    case 'byplayer':
+      return '被淘汰';
+    case 'byzone':
+      return '毒圈淘汰';
+    case 'suicide':
+      return '自损淘汰';
+    case 'logout':
+      return '断线离场';
+    default:
+      return '';
+  }
+}
+
+export function RecentMatchesSection({
+  accountId,
+  clanKey,
+  matches,
+  onSelectMember,
+}: RecentMatchesSectionProps) {
   const [filter, setFilter] = useState<MatchFilter>('all');
   const [expanded, setExpanded] = useState(false);
+
+  const [openMatches, setOpenMatches] = useState<Record<string, boolean>>({});
+  const [rosterMap, setRosterMap] = useState<Record<string, MatchRosterDTO>>({});
+  const [loadingMap, setLoadingMap] = useState<Record<string, boolean>>({});
+  const [errorMap, setErrorMap] = useState<Record<string, string>>({});
+  const inflightRef = useRef<Set<string>>(new Set());
+
+  const loadRoster = useCallback(
+    async (matchId: string, force = false) => {
+      if (!force && rosterMap[matchId]) return;
+      if (inflightRef.current.has(matchId)) return;
+
+      inflightRef.current.add(matchId);
+      setLoadingMap((prev) => ({ ...prev, [matchId]: true }));
+      setErrorMap((prev) => {
+        if (!prev[matchId]) return prev;
+        const next = { ...prev };
+        delete next[matchId];
+        return next;
+      });
+
+      try {
+        const data = await api.getMatchRoster(accountId, matchId, clanKey);
+        setRosterMap((prev) => ({ ...prev, [matchId]: data }));
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '加载队伍数据失败';
+        setErrorMap((prev) => ({ ...prev, [matchId]: msg }));
+      } finally {
+        inflightRef.current.delete(matchId);
+        setLoadingMap((prev) => ({ ...prev, [matchId]: false }));
+      }
+    },
+    [accountId, clanKey, rosterMap]
+  );
+
+  const toggleMatchRoster = useCallback(
+    (matchId: string) => {
+      const nextOpen = !openMatches[matchId];
+      setOpenMatches((prev) => ({ ...prev, [matchId]: nextOpen }));
+      if (nextOpen && !rosterMap[matchId]) {
+        void loadRoster(matchId);
+      }
+    },
+    [loadRoster, openMatches, rosterMap]
+  );
 
   const counts = useMemo(() => {
     let squad = 0;
@@ -165,12 +236,24 @@ export function RecentMatchesSection({ matches }: RecentMatchesSectionProps) {
                 const mt = formatMatchType(r.matchType);
                 const dmg = Math.round(r.damageDealt);
                 const dmgPct = Math.min(100, Math.round((dmg / 800) * 100));
+                const isCardOpen = Boolean(openMatches[r.matchId]);
+                const isSoloMode = (r.gameMode || '').toLowerCase().startsWith('solo');
+                const roster = rosterMap[r.matchId];
+                const isRosterLoading = Boolean(loadingMap[r.matchId]);
+                const rosterError = errorMap[r.matchId];
 
+                // Use explicit per-side border colors so :hover never clobbers the left accent bar
                 const cardAccent = isWin
-                  ? 'border-amber-400/35 border-l-amber-400 bg-gradient-to-r from-amber-500/[0.11] via-amber-500/[0.03] to-white/[0.02]'
+                  ? isCardOpen
+                    ? 'border-y-amber-400/55 border-r-amber-400/55 border-l-amber-300 bg-gradient-to-r from-amber-500/[0.13] via-amber-500/[0.04] to-white/[0.025]'
+                    : 'border-y-amber-400/35 border-r-amber-400/35 border-l-amber-400 hover:border-y-amber-400/60 hover:border-r-amber-400/60 hover:border-l-amber-300 bg-gradient-to-r from-amber-500/[0.11] via-amber-500/[0.03] to-white/[0.02]'
                   : isTop10
-                    ? 'border-emerald-400/20 border-l-emerald-400/90 bg-gradient-to-r from-emerald-500/[0.07] to-white/[0.02]'
-                    : 'border-white/[0.07] border-l-slate-600/70 bg-white/[0.025]';
+                    ? isCardOpen
+                      ? 'border-y-emerald-400/45 border-r-emerald-400/45 border-l-emerald-300 bg-gradient-to-r from-emerald-500/[0.09] to-white/[0.025]'
+                      : 'border-y-emerald-400/22 border-r-emerald-400/22 border-l-emerald-400/90 hover:border-y-emerald-400/45 hover:border-r-emerald-400/45 hover:border-l-emerald-300 bg-gradient-to-r from-emerald-500/[0.07] to-white/[0.02]'
+                    : isCardOpen
+                      ? 'border-y-white/20 border-r-white/20 border-l-slate-400 bg-white/[0.035]'
+                      : 'border-y-white/[0.08] border-r-white/[0.08] border-l-slate-500/80 hover:border-y-white/20 hover:border-r-white/20 hover:border-l-slate-400 bg-white/[0.025]';
 
                 const rankBadgeCls = isWin
                   ? 'bg-gradient-to-br from-yellow-300 to-amber-500 text-amber-950 shadow-[0_2px_10px_rgba(245,176,20,0.35)]'
@@ -178,125 +261,422 @@ export function RecentMatchesSection({ matches }: RecentMatchesSectionProps) {
                     ? 'bg-emerald-500/18 text-emerald-300 border border-emerald-400/30'
                     : 'bg-white/[0.06] text-slate-300 border border-white/[0.08]';
 
+                const maxMemberDamage = roster
+                  ? Math.max(...roster.members.map((m) => m.damageDealt), 0)
+                  : 0;
+
                 return (
                   <div
                     key={r.matchId}
-                    className={`rounded-xl border border-l-[3px] p-3 transition hover:border-white/20 ${cardAccent}`}
+                    className={`overflow-hidden rounded-xl border border-l-[3px] transition-colors ${cardAccent}`}
                   >
-                    {/* Top row: Rank + Map + Mode + Type + Time */}
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span
-                          className={`font-mono-num inline-flex h-6 min-w-[42px] items-center justify-center gap-1 rounded-md px-1.5 text-xs font-extrabold ${rankBadgeCls}`}
-                        >
-                          {isWin && <Trophy className="h-3 w-3" />}
-                          #{r.winPlace || '—'}
-                        </span>
-
-                        <span
-                          className={`rounded-md px-1.5 py-0.5 text-[11px] font-semibold ${getMapBadgeClass(r.mapLabel)}`}
-                        >
-                          {r.mapLabel}
-                        </span>
-
-                        <span className="text-xs font-medium text-slate-200">
-                          {formatGameMode(r.gameMode)}
-                        </span>
-
-                        {mt.isRanked ? (
-                          <Chip size="sm" variant="soft" color="warning" className="h-5 px-1.5 text-[10px]">
-                            {mt.label}
-                          </Chip>
-                        ) : mt.label !== '常规' ? (
-                          <Chip size="sm" variant="soft" color="default" className="h-5 px-1.5 text-[10px]">
-                            {mt.label}
-                          </Chip>
-                        ) : null}
-                      </div>
-
-                      <span className="font-mono-num text-[11px] text-slate-400">
-                        {formatDateTime(r.matchCreatedAt)}
-                      </span>
-                    </div>
-
-                    {/* Middle row: 3-column Combat Telemetry */}
-                    <div className="mt-2.5 grid grid-cols-3 gap-2 rounded-lg bg-black/25 px-2.5 py-2">
-                      <div>
-                        <div className="flex items-center gap-1 text-[10.5px] text-slate-400">
-                          <Crosshair className="h-3 w-3 text-slate-400" />
-                          <span>击杀 / 助攻</span>
-                        </div>
-                        <div className="font-mono-num mt-0.5 text-xs font-bold">
-                          <span className={r.kills >= 4 ? 'text-amber-300' : 'text-slate-100'}>
-                            {r.kills} 杀
+                    {/* Clickable Match Summary */}
+                    <button
+                      type="button"
+                      aria-expanded={isCardOpen}
+                      onClick={() => toggleMatchRoster(r.matchId)}
+                      className="group block w-full cursor-pointer p-3 text-left focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-amber-400/60"
+                    >
+                      {/* Top row: Rank + Map + Mode + Type + Time + Expand Cue */}
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`font-mono-num inline-flex h-6 min-w-[42px] items-center justify-center gap-1 rounded-md px-1.5 text-xs font-extrabold ${rankBadgeCls}`}
+                          >
+                            {isWin && <Trophy className="h-3 w-3" />}
+                            #{r.winPlace || '—'}
                           </span>
-                          <span className="ml-1 font-normal text-slate-400">
-                            · {r.assists} 助
-                          </span>
-                        </div>
-                      </div>
 
-                      <div>
-                        <div className="flex items-center justify-between text-[10.5px] text-slate-400">
-                          <span className="inline-flex items-center gap-1">
-                            <Flame className="h-3 w-3 text-amber-400/80" />
-                            伤害
+                          <span
+                            className={`rounded-md px-1.5 py-0.5 text-[11px] font-semibold ${getMapBadgeClass(r.mapLabel)}`}
+                          >
+                            {r.mapLabel}
+                          </span>
+
+                          <span className="text-xs font-medium text-slate-200">
+                            {formatGameMode(r.gameMode)}
+                          </span>
+
+                          {mt.isRanked ? (
+                            <Chip
+                              size="sm"
+                              variant="soft"
+                              color="warning"
+                              className="h-5 px-1.5 text-[10px]"
+                            >
+                              {mt.label}
+                            </Chip>
+                          ) : mt.label !== '常规' ? (
+                            <Chip
+                              size="sm"
+                              variant="soft"
+                              color="default"
+                              className="h-5 px-1.5 text-[10px]"
+                            >
+                              {mt.label}
+                            </Chip>
+                          ) : null}
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono-num text-[11px] text-slate-400">
+                            {formatDateTime(r.matchCreatedAt)}
                           </span>
                           <span
-                            className={`font-mono-num font-bold ${
-                              dmg >= 400 ? 'text-amber-300' : 'text-slate-200'
+                            className={`inline-flex items-center gap-0.5 rounded-md border px-1.5 py-0.5 text-[10.5px] font-medium transition-colors ${
+                              isCardOpen
+                                ? 'border-amber-400/35 bg-amber-400/12 text-amber-200'
+                                : 'border-white/[0.08] bg-white/[0.04] text-slate-300 group-hover:border-white/18 group-hover:text-slate-100'
                             }`}
                           >
-                            {dmg}
+                            <span>{isCardOpen ? '收起' : isSoloMode ? '详情' : '队伍'}</span>
+                            <ChevronDown
+                              className={`h-3 w-3 transition-transform duration-200 ${
+                                isCardOpen ? 'rotate-180' : ''
+                              }`}
+                            />
                           </span>
-                        </div>
-                        <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
-                          <div
-                            className={`h-full rounded-full ${
-                              dmg >= 400
-                                ? 'bg-gradient-to-r from-amber-500 to-yellow-300'
-                                : 'bg-gradient-to-r from-sky-500 to-emerald-400'
-                            }`}
-                            style={{ width: `${Math.max(dmg > 0 ? 6 : 0, dmgPct)}%` }}
-                          />
                         </div>
                       </div>
 
-                      <div className="text-right">
-                        <div className="inline-flex items-center justify-end gap-1 text-[10.5px] text-slate-400">
-                          <Clock className="h-3 w-3" />
-                          <span>存活</span>
-                        </div>
-                        <div className="font-mono-num mt-0.5 text-xs font-semibold text-slate-200">
-                          {formatDurationMMSS(r.timeSurvived)}
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Footer row: Clan Squadmates Ribbon */}
-                    <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
-                      {r.clanTeammates.length > 0 ? (
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="inline-flex items-center gap-1 font-semibold text-amber-300">
-                            <Users className="h-3 w-3" />
-                            战队同排
-                          </span>
-                          {r.clanTeammates.map((mate) => (
-                            <span
-                              key={mate}
-                              className="rounded border border-amber-400/25 bg-amber-400/10 px-1.5 py-0.5 text-[10.5px] font-medium text-amber-200"
-                            >
-                              {mate}
+                      {/* Middle row: 3-column Combat Telemetry */}
+                      <div className="mt-2.5 grid grid-cols-3 gap-2 rounded-lg bg-black/25 px-2.5 py-2">
+                        <div>
+                          <div className="flex items-center gap-1 text-[10.5px] text-slate-400">
+                            <Crosshair className="h-3 w-3 text-slate-400" />
+                            <span>击杀 / 助攻</span>
+                          </div>
+                          <div className="font-mono-num mt-0.5 text-xs font-bold">
+                            <span className={r.kills >= 4 ? 'text-amber-300' : 'text-slate-100'}>
+                              {r.kills} 杀
                             </span>
-                          ))}
+                            <span className="ml-1 font-normal text-slate-400">
+                              · {r.assists} 助
+                            </span>
+                          </div>
                         </div>
-                      ) : (
-                        <span className="text-slate-500">单排 / 路人队伍</span>
-                      )}
-                      {isWin && (
-                        <span className="font-semibold text-amber-300">大吉大利 · 今晚吃鸡</span>
-                      )}
-                    </div>
+
+                        <div>
+                          <div className="flex items-center justify-between text-[10.5px] text-slate-400">
+                            <span className="inline-flex items-center gap-1">
+                              <Flame className="h-3 w-3 text-amber-400/80" />
+                              伤害
+                            </span>
+                            <span
+                              className={`font-mono-num font-bold ${
+                                dmg >= 400 ? 'text-amber-300' : 'text-slate-200'
+                              }`}
+                            >
+                              {dmg}
+                            </span>
+                          </div>
+                          <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
+                            <div
+                              className={`h-full rounded-full ${
+                                dmg >= 400
+                                  ? 'bg-gradient-to-r from-amber-500 to-yellow-300'
+                                  : 'bg-gradient-to-r from-sky-500 to-emerald-400'
+                              }`}
+                              style={{ width: `${Math.max(dmg > 0 ? 6 : 0, dmgPct)}%` }}
+                            />
+                          </div>
+                        </div>
+
+                        <div className="text-right">
+                          <div className="inline-flex items-center justify-end gap-1 text-[10.5px] text-slate-400">
+                            <Clock className="h-3 w-3" />
+                            <span>存活</span>
+                          </div>
+                          <div className="font-mono-num mt-0.5 text-xs font-semibold text-slate-200">
+                            {formatDurationMMSS(r.timeSurvived)}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Footer row: Clan Squadmates Ribbon */}
+                      <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+                        {r.clanTeammates.length > 0 ? (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="inline-flex items-center gap-1 font-semibold text-amber-300">
+                              <Users className="h-3 w-3" />
+                              战队同排
+                            </span>
+                            {r.clanTeammates.map((mate) => (
+                              <span
+                                key={mate}
+                                className="rounded border border-amber-400/25 bg-amber-400/10 px-1.5 py-0.5 text-[10.5px] font-medium text-amber-200"
+                              >
+                                {mate}
+                              </span>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-slate-500">单排 / 路人队伍</span>
+                        )}
+                        {isWin && (
+                          <span className="font-semibold text-amber-300">大吉大利 · 今晚吃鸡</span>
+                        )}
+                      </div>
+                    </button>
+
+                    {/* Expanded Team / Squad Telemetry Panel */}
+                    {isCardOpen && (
+                      <div className="border-t border-white/[0.07] bg-black/25 px-3 py-2.5">
+                        {isRosterLoading ? (
+                          <div className="flex items-center justify-center gap-2 py-4 text-xs text-slate-400">
+                            <Spinner size="sm" />
+                            <span>正在加载本局队伍数据…</span>
+                          </div>
+                        ) : rosterError ? (
+                          <div className="flex items-center justify-between gap-2 rounded-lg border border-rose-400/20 bg-rose-500/[0.07] px-2.5 py-2 text-xs text-rose-200">
+                            <span>{rosterError}</span>
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              className="h-6 shrink-0 px-2 text-[11px]"
+                              onPress={() => void loadRoster(r.matchId, true)}
+                            >
+                              重试
+                            </Button>
+                          </div>
+                        ) : roster ? (
+                          <div className="space-y-2">
+                            {/* Squad Aggregate Summary Strip */}
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                              <div className="flex items-center gap-1.5 font-semibold text-slate-200">
+                                <Users className="h-3.5 w-3.5 text-amber-400" />
+                                <span>
+                                  {roster.members.length > 1
+                                    ? `全队表现（${roster.members.length} 人）`
+                                    : '本局详细表现'}
+                                </span>
+                                {!roster.isComplete && (
+                                  <span className="rounded border border-slate-500/30 bg-slate-500/15 px-1.5 py-0.5 text-[10px] font-normal text-slate-300">
+                                    仅战队成员
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="font-mono-num flex flex-wrap items-center gap-1.5 text-[10.5px] text-slate-300">
+                                <span>
+                                  <span className="font-bold text-slate-100">
+                                    {roster.totals.kills}
+                                  </span>{' '}
+                                  杀
+                                </span>
+                                <span className="text-slate-600">·</span>
+                                <span>
+                                  <span className="font-semibold text-slate-200">
+                                    {roster.totals.assists}
+                                  </span>{' '}
+                                  助
+                                </span>
+                                <span className="text-slate-600">·</span>
+                                <span>
+                                  <span className="font-bold text-amber-300">
+                                    {roster.totals.damageDealt}
+                                  </span>{' '}
+                                  伤
+                                </span>
+                                {roster.totals.dbnos > 0 && (
+                                  <>
+                                    <span className="text-slate-600">·</span>
+                                    <span>
+                                      <span className="font-semibold text-slate-200">
+                                        {roster.totals.dbnos}
+                                      </span>{' '}
+                                      倒
+                                    </span>
+                                  </>
+                                )}
+                                {roster.totals.revives > 0 && (
+                                  <>
+                                    <span className="text-slate-600">·</span>
+                                    <span>
+                                      <span className="font-semibold text-emerald-300">
+                                        {roster.totals.revives}
+                                      </span>{' '}
+                                      扶
+                                    </span>
+                                  </>
+                                )}
+                              </div>
+                            </div>
+
+                            {/* Individual Squad Member Rows */}
+                            <div className="space-y-1.5">
+                              {roster.members.map((m, idx) => {
+                                const dmgSharePct =
+                                  roster.totals.damageDealt > 0
+                                    ? Math.round((m.damageDealt / roster.totals.damageDealt) * 100)
+                                    : 0;
+                                const barWidth =
+                                  maxMemberDamage > 0
+                                    ? Math.max(
+                                        m.damageDealt > 0 ? 6 : 0,
+                                        Math.round((m.damageDealt / maxMemberDamage) * 100)
+                                      )
+                                    : 0;
+                                const isMvp =
+                                  roster.members.length >= 2 &&
+                                  idx === 0 &&
+                                  (m.damageDealt > 0 || m.kills > 0);
+                                const deathLabel = formatDeathType(m.deathType, roster.won);
+
+                                const rowSurface = m.isSelf
+                                  ? 'border-amber-400/30 bg-amber-400/[0.07]'
+                                  : m.isClanMember
+                                    ? 'border-white/[0.08] bg-white/[0.03]'
+                                    : 'border-white/[0.05] bg-white/[0.015]';
+
+                                return (
+                                  <div
+                                    key={m.accountId}
+                                    className={`rounded-lg border px-2.5 py-2 ${rowSurface}`}
+                                  >
+                                    <div className="flex items-center justify-between gap-2">
+                                      <div className="flex min-w-0 items-center gap-1.5">
+                                        {m.isClanMember && !m.isSelf && onSelectMember ? (
+                                          <button
+                                            type="button"
+                                            onClick={() => onSelectMember(m.accountId)}
+                                            title={`查看 ${m.playerName} 的活跃档案`}
+                                            className="cursor-pointer truncate text-left text-xs font-semibold text-amber-200 transition-colors hover:text-amber-100 hover:underline"
+                                          >
+                                            {m.playerName}
+                                          </button>
+                                        ) : (
+                                          <span
+                                            className={`truncate text-xs font-semibold ${
+                                              m.isSelf ? 'text-slate-50' : 'text-slate-200'
+                                            }`}
+                                          >
+                                            {m.playerName}
+                                          </span>
+                                        )}
+
+                                        {m.isSelf ? (
+                                          <span className="shrink-0 rounded bg-amber-400/20 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-200">
+                                            本人
+                                          </span>
+                                        ) : m.isClanMember ? (
+                                          <span className="shrink-0 rounded border border-amber-400/25 bg-amber-400/10 px-1.5 py-0.5 text-[9.5px] font-medium text-amber-200">
+                                            战队
+                                          </span>
+                                        ) : (
+                                          <span className="shrink-0 rounded bg-white/[0.06] px-1.5 py-0.5 text-[9.5px] text-slate-400">
+                                            路人
+                                          </span>
+                                        )}
+
+                                        {isMvp && (
+                                          <span className="shrink-0 rounded bg-yellow-400/20 px-1.5 py-0.5 text-[9.5px] font-bold text-yellow-300">
+                                            MVP
+                                          </span>
+                                        )}
+
+                                        {m.nickname && (
+                                          <span className="hidden truncate text-[10.5px] text-slate-400 sm:inline">
+                                            ({m.nickname})
+                                          </span>
+                                        )}
+                                      </div>
+
+                                      <div className="font-mono-num flex shrink-0 items-baseline gap-1.5">
+                                        <span
+                                          className={`text-xs font-bold ${
+                                            m.damageDealt >= 400
+                                              ? 'text-amber-300'
+                                              : 'text-slate-100'
+                                          }`}
+                                        >
+                                          {m.damageDealt}
+                                          <span className="ml-0.5 text-[10px] font-normal text-slate-400">
+                                            伤
+                                          </span>
+                                        </span>
+                                        {roster.members.length > 1 &&
+                                          roster.totals.damageDealt > 0 && (
+                                            <span className="text-[10px] text-slate-400">
+                                              {dmgSharePct}%
+                                            </span>
+                                          )}
+                                      </div>
+                                    </div>
+
+                                    {/* Relative Team Damage Share Bar */}
+                                    <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-white/[0.07]">
+                                      <div
+                                        className={`h-full rounded-full ${
+                                          m.isSelf
+                                            ? 'bg-gradient-to-r from-amber-500 to-yellow-300'
+                                            : m.isClanMember
+                                              ? 'bg-gradient-to-r from-sky-400 to-emerald-400'
+                                              : 'bg-slate-400/65'
+                                        }`}
+                                        style={{ width: `${barWidth}%` }}
+                                      />
+                                    </div>
+
+                                    {/* Combat Detail Row */}
+                                    <div className="mt-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[10.5px]">
+                                      <div className="font-mono-num flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-slate-300">
+                                        <span>
+                                          <span
+                                            className={
+                                              m.kills >= 4
+                                                ? 'font-bold text-amber-300'
+                                                : 'font-semibold text-slate-100'
+                                            }
+                                          >
+                                            {m.kills}
+                                          </span>{' '}
+                                          杀
+                                        </span>
+                                        <span className="text-slate-400">{m.assists} 助</span>
+                                        {m.dbnos > 0 && (
+                                          <span className="text-slate-400">{m.dbnos} 击倒</span>
+                                        )}
+                                        {m.headshotKills > 0 && (
+                                          <span className="text-sky-300/90">
+                                            {m.headshotKills} 爆头
+                                          </span>
+                                        )}
+                                        {m.revives > 0 && (
+                                          <span className="text-emerald-300/90">
+                                            {m.revives} 扶起
+                                          </span>
+                                        )}
+                                        {m.longestKill >= 10 && (
+                                          <span className="text-slate-400">
+                                            最远 {m.longestKill}m
+                                          </span>
+                                        )}
+                                      </div>
+
+                                      <div className="font-mono-num flex items-center gap-1.5 text-slate-400">
+                                        {deathLabel && (
+                                          <span className="text-[10px] text-slate-500">
+                                            {deathLabel}
+                                          </span>
+                                        )}
+                                        <span>{formatDurationMMSS(m.timeSurvived)}</span>
+                                      </div>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+
+                            {roster.note && (
+                              <div className="rounded-lg border border-white/[0.05] bg-white/[0.02] px-2.5 py-1.5 text-[10.5px] text-slate-400">
+                                {roster.note}
+                              </div>
+                            )}
+                          </div>
+                        ) : null}
+                      </div>
+                    )}
                   </div>
                 );
               })}

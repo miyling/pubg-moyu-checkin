@@ -3,6 +3,7 @@ import type {
   ClanListItemDTO,
   DashboardPayload,
   DiscoveredTeammateDTO,
+  MatchRosterDTO,
   MemberDetailDTO,
   MemberSeasonStatsDTO,
   SyncRunDTO,
@@ -58,6 +59,14 @@ export const api = {
 
   getMemberDetail: (accountId: string, clan?: ClanKey) =>
     request<MemberDetailDTO>(withClanQuery(`/api/members/${encodeURIComponent(accountId)}`, clan)),
+
+  getMatchRoster: (accountId: string, matchId: string, clan?: ClanKey) =>
+    request<MatchRosterDTO>(
+      withClanQuery(
+        `/api/members/${encodeURIComponent(accountId)}/matches/${encodeURIComponent(matchId)}/roster`,
+        clan
+      )
+    ),
 
   getMemberSeasonStats: (
     accountId: string,

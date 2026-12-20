@@ -29,6 +29,7 @@ interface MemberDetailDrawerProps {
   clanKey?: string;
   isAdmin: boolean;
   onClose: () => void;
+  onSelectMember?: (accountId: string) => void;
   onMutated: () => void;
 }
 
@@ -100,6 +101,7 @@ export function MemberDetailDrawer({
   clanKey,
   isAdmin,
   onClose,
+  onSelectMember,
   onMutated,
 }: MemberDetailDrawerProps) {
   const [detail, setDetail] = useState<MemberDetailDTO | null>(null);
@@ -361,8 +363,14 @@ export function MemberDetailDrawer({
                     </div>
                   )}
 
-                  {/* Recent Match History (Upgraded Telemetry Cards) */}
-                  <RecentMatchesSection matches={detail.recentMatches} />
+                  {/* Recent Match History (Upgraded Telemetry Cards with Expandable Squad Stats) */}
+                  <RecentMatchesSection
+                    key={`${detail.accountId}:${clanKey ?? ''}`}
+                    accountId={detail.accountId}
+                    clanKey={clanKey}
+                    matches={detail.recentMatches}
+                    onSelectMember={onSelectMember}
+                  />
 
                   {/* Member Event Timeline */}
                   {detail.events.length > 0 && (
