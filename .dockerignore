@@ -14,3 +14,4 @@ env
 *.tsbuildinfo
 .DS_Store
 *-members.txt
+wrangler.deploy.jsonc

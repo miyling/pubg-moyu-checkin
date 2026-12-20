@@ -70,17 +70,25 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_D1_DATABASE_ID: ${{ secrets.CLOUDFLARE_D1_DATABASE_ID }}
+          CLOUDFLARE_CUSTOM_DOMAIN: ${{ secrets.CLOUDFLARE_CUSTOM_DOMAIN }}
           CI: 'true'
         run: |
           node -e '
             const fs = require("node:fs");
             const file = "wrangler.jsonc";
-            const raw = fs.readFileSync(file, "utf8");
-            const updated = raw.replace(
+            let raw = fs.readFileSync(file, "utf8");
+            raw = raw.replace(
               /"database_id"\s*:\s*"[^"]*"/,
               `"database_id": "${process.env.CLOUDFLARE_D1_DATABASE_ID}"`
             );
-            fs.writeFileSync(file, updated);
+            const domain = (process.env.CLOUDFLARE_CUSTOM_DOMAIN || "").trim();
+            if (domain && !raw.includes("\"routes\"")) {
+              raw = raw.replace(
+                /"triggers"\s*:/,
+                `"routes": [{ "pattern": "${domain}", "custom_domain": true }],\n  "triggers":`
+              );
+            }
+            fs.writeFileSync(file, raw);
           '
           pnpm build
           npx wrangler d1 migrations apply pubg-moyu-checkin-db --remote

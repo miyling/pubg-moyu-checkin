@@ -9,6 +9,7 @@ env
 # Local SQLite runtime data & personal member lists
 data/
 *-members.txt
+wrangler.deploy.jsonc
 
 # Dependencies & build output
 node_modules/
