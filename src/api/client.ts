@@ -1,4 +1,7 @@
 import type {
+  AdminAuditCategory,
+  AdminAuditLogListResponse,
+  AdminAuditStatus,
   ClanEventDTO,
   ClanListItemDTO,
   DashboardPayload,
@@ -233,7 +236,12 @@ export const api = {
       }
     ),
 
-  runSyncStep: (options?: { forcePlayers?: boolean; clan?: ClanKey; scope?: 'clan' | 'all' }) =>
+  runSyncStep: (options?: {
+    forcePlayers?: boolean;
+    clan?: ClanKey;
+    scope?: 'clan' | 'all';
+    auditLog?: boolean;
+  }) =>
     request<SyncStepResult>(
       withClanQuery('/api/admin/sync/step', options?.scope === 'all' ? undefined : options?.clan),
       {
@@ -241,6 +249,7 @@ export const api = {
         body: JSON.stringify({
           forcePlayers: Boolean(options?.forcePlayers),
           scope: options?.scope ?? 'clan',
+          auditLog: options?.auditLog ?? true,
         }),
       }
     ),
@@ -271,4 +280,52 @@ export const api = {
         method: 'POST',
       }
     ),
+
+  getAuditLogs: (params?: {
+    scope?: 'all' | 'clan';
+    clan?: ClanKey;
+    category?: AdminAuditCategory | 'all';
+    status?: AdminAuditStatus | 'all';
+    q?: string;
+    limit?: number;
+    offset?: number;
+  }) => {
+    const scope = params?.scope ?? 'all';
+    return request<AdminAuditLogListResponse>(
+      withClanQuery(
+        '/api/admin/audit-logs',
+        scope === 'clan' ? params?.clan : undefined,
+        {
+          scope,
+          ...(params?.category && params.category !== 'all' ? { category: params.category } : {}),
+          ...(params?.status && params.status !== 'all' ? { status: params.status } : {}),
+          ...(params?.q?.trim() ? { q: params.q.trim() } : {}),
+          ...(params?.limit !== undefined ? { limit: String(params.limit) } : {}),
+          ...(params?.offset !== undefined ? { offset: String(params.offset) } : {}),
+        }
+      )
+    );
+  },
+
+  buildAuditLogExportUrl: (params: {
+    format: 'csv' | 'json';
+    scope?: 'all' | 'clan';
+    clan?: ClanKey;
+    category?: AdminAuditCategory | 'all';
+    status?: AdminAuditStatus | 'all';
+    q?: string;
+  }) => {
+    const scope = params.scope ?? 'all';
+    return withClanQuery(
+      '/api/admin/audit-logs/export',
+      scope === 'clan' ? params.clan : undefined,
+      {
+        format: params.format,
+        scope,
+        ...(params.category && params.category !== 'all' ? { category: params.category } : {}),
+        ...(params.status && params.status !== 'all' ? { status: params.status } : {}),
+        ...(params.q?.trim() ? { q: params.q.trim() } : {}),
+      }
+    );
+  },
 };

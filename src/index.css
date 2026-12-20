@@ -1,6 +1,10 @@
 @import "tailwindcss";
 @import "@heroui/styles";
 
+/* Bind Tailwind dark: variant strictly to resolved .dark / data-theme="dark" on <html>
+   so explicit Light mode works cleanly even when OS prefers-color-scheme is dark. */
+@custom-variant dark (&:where(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *));
+
 @layer base {
   .dark,
   [data-theme="dark"] {

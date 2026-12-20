@@ -2,7 +2,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
-import type { DashboardPayload, MatchRosterDTO, MemberDetailDTO } from '../shared/types';
+import type {
+  AdminAuditLogListResponse,
+  DashboardPayload,
+  MatchRosterDTO,
+  MemberDetailDTO,
+} from '../shared/types';
 import { createSqliteD1 } from '../server/d1-sqlite';
 import type { WorkerEnv } from '../worker/env';
 import { app } from '../worker/index';
@@ -1145,6 +1150,329 @@ describe('multi-clan isolation, strict per-clan squad stats & CRUD API', () => {
       expect(fallbackRes?.note).toContain('14 天');
       expect(fallbackRes?.members.map((m) => m.playerName)).toEqual(['Bob', 'Alice']);
       expect(fallbackRes?.totals.damageDealt).toBe(820);
+    } finally {
+      close();
+    }
+  });
+});
+
+describe('admin audit logs: recording, diffing, filtering, privacy & export', () => {
+  const migrationsDir = path.resolve(process.cwd(), 'migrations');
+
+  async function createAuditHarness() {
+    const { db, close } = createSqliteD1(':memory:', migrationsDir);
+    const env: WorkerEnv = {
+      DB: db,
+      ADMIN_PASSWORD: 'super-secret-admin-pass',
+      SESSION_SECRET: '0123456789abcdef0123456789abcdef',
+      DEFAULT_SHARD: 'steam',
+    };
+    const token = await createSessionToken(env);
+    const adminCookie = `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`;
+
+    async function req(
+      pathUrl: string,
+      options?: {
+        method?: string;
+        body?: unknown;
+        admin?: boolean;
+        headers?: Record<string, string>;
+      }
+    ) {
+      const headers = new Headers(options?.headers);
+      if (options?.body !== undefined) headers.set('Content-Type', 'application/json');
+      if (options?.admin) headers.set('Cookie', adminCookie);
+      return app.fetch(
+        new Request(`http://localhost${pathUrl}`, {
+          method: options?.method ?? 'GET',
+          headers,
+          body: options?.body !== undefined ? JSON.stringify(options.body) : undefined,
+        }),
+        env
+      );
+    }
+
+    return { db, env, close, req };
+  }
+
+  it('enforces admin-only access and audits login success/failure/logout without leaking passwords', async () => {
+    const { close, req } = await createAuditHarness();
+    try {
+      // Unauthenticated visitors are blocked from reading or exporting audit logs
+      expect((await req('/api/admin/audit-logs')).status).toBe(401);
+      expect((await req('/api/admin/audit-logs/export?format=csv')).status).toBe(401);
+
+      // Anonymous logout should not spam audit logs
+      expect((await req('/api/auth/logout', { method: 'POST' })).status).toBe(200);
+
+      // Failed login records failure with IP & UA, and MUST NOT leak submitted password
+      const wrongPass = 'WrongPass_DoNotStore_999';
+      const badLogin = await req('/api/auth/login', {
+        method: 'POST',
+        body: { password: wrongPass },
+        headers: {
+          'CF-Connecting-IP': '203.0.113.42',
+          'User-Agent': 'Mozilla/5.0 Chrome/130.0',
+        },
+      });
+      expect(badLogin.status).toBe(401);
+
+      // Successful login
+      const okLogin = await req('/api/auth/login', {
+        method: 'POST',
+        body: { password: 'super-secret-admin-pass' },
+        headers: {
+          'X-Forwarded-For': '::ffff:198.51.100.7, 10.0.0.1',
+          'User-Agent': 'Mozilla/5.0 Safari/605.1',
+        },
+      });
+      expect(okLogin.status).toBe(200);
+
+      // Authenticated logout
+      const okLogout = await req('/api/auth/logout', {
+        method: 'POST',
+        admin: true,
+        headers: { 'X-Real-IP': '192.0.2.15' },
+      });
+      expect(okLogout.status).toBe(200);
+
+      const listRes = await req('/api/admin/audit-logs?scope=all&category=auth', { admin: true });
+      expect(listRes.status).toBe(200);
+      const data = (await listRes.json()) as AdminAuditLogListResponse;
+      expect(data.total).toBe(3);
+      expect(data.items.map((i) => [i.action, i.status, i.ipAddress])).toEqual([
+        ['auth.logout', 'success', '192.0.2.15'],
+        ['auth.login', 'success', '198.51.100.7'],
+        ['auth.login_failed', 'failed', '203.0.113.42'],
+      ]);
+
+      // Ensure raw passwords never appear anywhere in stored audit payload
+      const serialized = JSON.stringify(data);
+      expect(serialized).not.toContain(wrongPass);
+      expect(serialized).not.toContain('super-secret-admin-pass');
+    } finally {
+      close();
+    }
+  });
+
+  it('records field diffs across clan, config, member, discovered, sync operations and preserves history on clan deletion', async () => {
+    const { db, close, req } = await createAuditHarness();
+    try {
+      // 1. Create Clan #2 manually
+      const createRes = await req('/api/admin/clans', {
+        method: 'POST',
+        admin: true,
+        body: { mode: 'manual', clanName: 'Audit Squad', clanTag: 'AUD', slug: 'audit-sq' },
+      });
+      expect(createRes.status).toBe(200);
+      const createdClan = ((await createRes.json()) as { clan: { id: number } }).clan;
+
+      // 2. Update Clan #2 profile & default flag
+      const patchClan = await req(`/api/admin/clans/${createdClan.id}`, {
+        method: 'PATCH',
+        admin: true,
+        body: { clanName: 'Audit Elite', isDefault: true },
+      });
+      expect(patchClan.status).toBe(200);
+
+      // 3. Update Clan #2 thresholds & weights
+      const cfgRes = await req('/api/admin/config?clan=audit-sq', {
+        method: 'PUT',
+        admin: true,
+        body: {
+          activeDaysThreshold: 5,
+          warningDaysThreshold: 12,
+          criticalDaysThreshold: 40,
+          scoreMatchWeight: 5,
+          scoreHourWeight: 6,
+          scoreSquadBonus: 3,
+        },
+      });
+      expect(cfgRes.status).toBe(200);
+
+      // Seed a member and two discovered teammates in Clan #2
+      const nowIso = new Date().toISOString();
+      await db.batch([
+        db
+          .prepare(
+            `INSERT INTO members (managed_clan_id, account_id, current_name, nickname, role, is_exempt, first_seen_at, created_at, updated_at)
+             VALUES (?, 'account.hero1', 'HeroOne', '', 'member', 0, ?, ?, ?)`
+          )
+          .bind(createdClan.id, nowIso, nowIso, nowIso),
+        db
+          .prepare(
+            `INSERT INTO discovered_teammates (managed_clan_id, account_id, last_name, matches_with_clan, last_played_at)
+             VALUES (?, 'account.peer1', 'PeerOne', 4, ?)`
+          )
+          .bind(createdClan.id, nowIso),
+        db
+          .prepare(
+            `INSERT INTO discovered_teammates (managed_clan_id, account_id, last_name, matches_with_clan, last_played_at)
+             VALUES (?, 'account.peer2', '=EvilFormulaPeer', 2, ?)`
+          )
+          .bind(createdClan.id, nowIso),
+      ]);
+
+      // 4. Edit member (role + nickname + private exemption)
+      const patchMember = await req('/api/admin/members/account.hero1?clan=audit-sq', {
+        method: 'PATCH',
+        admin: true,
+        body: {
+          nickname: '=FormulaNote',
+          role: 'officer',
+          isExempt: true,
+          exemptReason: '出差报备',
+          exemptUntil: '2027-01-15',
+        },
+      });
+      expect(patchMember.status).toBe(200);
+
+      // 5. Adopt peer1 & dismiss peer2
+      const adoptRes = await req('/api/admin/discovered/account.peer1/adopt?clan=audit-sq', {
+        method: 'POST',
+        admin: true,
+      });
+      expect(adoptRes.status).toBe(200);
+      const dismissRes = await req('/api/admin/discovered/account.peer2/dismiss?clan=audit-sq', {
+        method: 'POST',
+        admin: true,
+      });
+      expect(dismissRes.status).toBe(200);
+
+      // 6. Trigger manual sync step (step 1 logs, step 2 with auditLog=false does NOT duplicate)
+      const sync1 = await req('/api/admin/sync/step?clan=audit-sq', {
+        method: 'POST',
+        admin: true,
+        body: { forcePlayers: false, scope: 'clan', auditLog: true },
+      });
+      expect(sync1.status).toBe(200);
+      const sync2 = await req('/api/admin/sync/step?clan=audit-sq', {
+        method: 'POST',
+        admin: true,
+        body: { forcePlayers: false, scope: 'clan', auditLog: false },
+      });
+      expect(sync2.status).toBe(200);
+
+      // 7. Delete member HeroOne
+      const delMember = await req('/api/admin/members/account.hero1?clan=audit-sq', {
+        method: 'DELETE',
+        admin: true,
+      });
+      expect(delMember.status).toBe(200);
+
+      // Check clan-scoped logs before clan deletion
+      const clanLogsRes = await req('/api/admin/audit-logs?scope=clan&clan=audit-sq&limit=50', {
+        admin: true,
+      });
+      expect(clanLogsRes.status).toBe(200);
+      const clanLogs = (await clanLogsRes.json()) as AdminAuditLogListResponse;
+      expect(clanLogs.items.map((i) => i.action)).toEqual([
+        'member.delete',
+        'sync.trigger',
+        'discovered.dismiss',
+        'discovered.adopt',
+        'member.update',
+        'config.update',
+        'clan.update',
+        'clan.create',
+      ]);
+      expect(clanLogs.categoryCounts).toEqual({
+        all: 8,
+        auth: 0,
+        clan: 2,
+        config: 1,
+        member: 2,
+        discovered: 2,
+        sync: 1,
+      });
+
+      // Verify structured field diff on member.update
+      const memberUpdateLog = clanLogs.items.find((i) => i.action === 'member.update')!;
+      expect(memberUpdateLog.detail.changes).toEqual([
+        { field: 'nickname', label: '群昵称 / 备注', before: '', after: '=FormulaNote' },
+        { field: 'role', label: '队内角色', before: '普通队员', after: '战队管理' },
+        { field: 'isExempt', label: '内部免清保护', before: false, after: true },
+        { field: 'exemptReason', label: '免清保护原因', before: '', after: '出差报备' },
+        { field: 'exemptUntil', label: '保护截止日期', before: '', after: '2027-01-15' },
+      ]);
+
+      // Verify structured field diff on config.update (only modified fields recorded)
+      const configLog = clanLogs.items.find((i) => i.action === 'config.update')!;
+      expect(configLog.detail.changes?.map((c) => c.field)).toEqual([
+        'activeDaysThreshold',
+        'warningDaysThreshold',
+        'criticalDaysThreshold',
+        'scoreMatchWeight',
+      ]);
+
+      // Verify pagination & search (including LIKE special char escaping)
+      const page1 = (await (
+        await req('/api/admin/audit-logs?scope=all&limit=3&offset=0', { admin: true })
+      ).json()) as AdminAuditLogListResponse;
+      expect(page1.items).toHaveLength(3);
+      expect(page1.hasMore).toBe(true);
+
+      const searchHero = (await (
+        await req('/api/admin/audit-logs?scope=all&q=HeroOne', { admin: true })
+      ).json()) as AdminAuditLogListResponse;
+      expect(searchHero.total).toBe(2);
+
+      const searchPercent = (await (
+        await req('/api/admin/audit-logs?scope=all&q=%25', { admin: true })
+      ).json()) as AdminAuditLogListResponse;
+      expect(searchPercent.total).toBe(0);
+
+      // 8. Delete Clan #2 -> historical audit logs MUST survive, plus new clan.delete record
+      const delClan = await req(`/api/admin/clans/${createdClan.id}`, {
+        method: 'DELETE',
+        admin: true,
+      });
+      expect(delClan.status).toBe(200);
+
+      const allAfterDel = (await (
+        await req('/api/admin/audit-logs?scope=all&limit=50', { admin: true })
+      ).json()) as AdminAuditLogListResponse;
+      expect(allAfterDel.total).toBe(9);
+      expect(allAfterDel.items[0].action).toBe('clan.delete');
+      expect(allAfterDel.items[0].clanName).toBe('Audit Elite');
+      expect(allAfterDel.items[0].detail.meta).toMatchObject({
+        slug: 'audit-sq',
+        trackedMemberCount: 1,
+        wasDefault: true,
+      });
+
+      // 9. Export CSV (UTF-8 BOM + CSV formula injection protection) & JSON
+      const csvRes = await req('/api/admin/audit-logs/export?scope=all&format=csv', {
+        admin: true,
+      });
+      expect(csvRes.status).toBe(200);
+      expect(csvRes.headers.get('content-type')).toContain('text/csv');
+      expect(csvRes.headers.get('content-disposition')).toContain('.csv');
+      const csvBuf = new Uint8Array(await csvRes.arrayBuffer());
+      // Verify raw UTF-8 BOM bytes (0xEF, 0xBB, 0xBF) are emitted for Excel compatibility
+      expect(Array.from(csvBuf.slice(0, 3))).toEqual([0xef, 0xbb, 0xbf]);
+      const csvText = Buffer.from(csvBuf).toString('utf8');
+      expect(csvText.startsWith('\uFEFF')).toBe(true);
+      expect(csvText).toContain('时间(UTC+8)');
+      expect(csvText).toContain('"\'=EvilFormulaPeer"');
+
+      const jsonRes = await req('/api/admin/audit-logs/export?scope=all&format=json&category=clan', {
+        admin: true,
+      });
+      expect(jsonRes.status).toBe(200);
+      expect(jsonRes.headers.get('content-type')).toContain('application/json');
+      const exported = (await jsonRes.json()) as {
+        total: number;
+        exportedCount: number;
+        items: Array<{ action: string }>;
+      };
+      expect(exported.total).toBe(3);
+      expect(exported.exportedCount).toBe(3);
+      expect(exported.items.map((i) => i.action)).toEqual([
+        'clan.delete',
+        'clan.update',
+        'clan.create',
+      ]);
     } finally {
       close();
     }

@@ -69,6 +69,16 @@ export function formatDateTime(iso: string | null | undefined): string {
   return `${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+export function formatDateTimePrecise(iso: string | null | undefined): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (!Number.isFinite(d.getTime())) return '—';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(
+    d.getMinutes()
+  )}:${pad(d.getSeconds())}`;
+}
+
 export function getInitials(name: string): string {
   const clean = name.replace(/[^a-zA-Z0-9\u4e00-\u9fa5]/g, '');
   return (clean.slice(0, 2) || name.slice(0, 2)).toUpperCase();

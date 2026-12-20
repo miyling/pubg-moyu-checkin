@@ -66,6 +66,7 @@ export default function App() {
   const [showLogin, setShowLogin] = useState(false);
   const [showPurge, setShowPurge] = useState(false);
   const [showCreateClan, setShowCreateClan] = useState(false);
+  const [auditSignal, setAuditSignal] = useState(0);
 
   const reqSeqRef = useRef(0);
 
@@ -82,6 +83,7 @@ export default function App() {
         const res = await api.getDashboard(effectiveKey || undefined);
         if (seq !== reqSeqRef.current) return;
         setData(res);
+        setAuditSignal((n) => n + 1);
         // Normalize URL slug when multiple clans exist or when loaded via numeric id / legacy path
         if (effectiveKey && res.config.slug && effectiveKey !== res.config.slug) {
           setClanKey(res.config.slug);
@@ -335,7 +337,9 @@ export default function App() {
                   clans={data.clans}
                   config={data.config}
                   memberCount={data.summary.totalMembers}
+                  memberAccountIds={data.members.map((m) => m.accountId)}
                   protectedMembers={data.protectedMembers ?? []}
+                  auditSignal={auditSignal}
                   onSelectClan={(slug) => handleSelectClan(slug, 'push')}
                   onClanSlugChanged={(newSlug) => handleSelectClan(newSlug, 'replace')}
                   onClanDeleted={(fallbackSlug) => handleSelectClan(fallbackSlug, 'replace')}

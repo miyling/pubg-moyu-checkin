@@ -163,6 +163,14 @@ const server = http.createServer(async (req, res) => {
         headers.set(k, v);
       }
     }
+    if (
+      !headers.has('cf-connecting-ip') &&
+      !headers.has('x-forwarded-for') &&
+      !headers.has('x-real-ip') &&
+      req.socket.remoteAddress
+    ) {
+      headers.set('x-real-ip', req.socket.remoteAddress);
+    }
 
     const body = await readNodeRequestBody(req);
     const webReq = new Request(url, {

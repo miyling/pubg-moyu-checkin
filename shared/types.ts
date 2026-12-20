@@ -345,3 +345,70 @@ export interface MemberSeasonStatsDTO {
   rankedModes: RankedModeStatDTO[];
   seasons: SeasonOptionDTO[];
 }
+
+export type AdminAuditCategory =
+  | 'auth'
+  | 'clan'
+  | 'config'
+  | 'member'
+  | 'discovered'
+  | 'sync';
+
+export type AdminAuditStatus = 'success' | 'failed' | 'partial';
+
+export type AdminAuditAction =
+  | 'auth.login'
+  | 'auth.login_failed'
+  | 'auth.logout'
+  | 'clan.create'
+  | 'clan.update'
+  | 'clan.delete'
+  | 'clan.detect'
+  | 'clan.bind'
+  | 'config.update'
+  | 'member.import'
+  | 'member.update'
+  | 'member.delete'
+  | 'discovered.check'
+  | 'discovered.adopt'
+  | 'discovered.dismiss'
+  | 'sync.trigger';
+
+export interface AdminAuditChangeItem {
+  field: string;
+  label: string;
+  before: string | number | boolean | null;
+  after: string | number | boolean | null;
+}
+
+export interface AdminAuditDetail {
+  changes?: AdminAuditChangeItem[];
+  meta?: Record<string, unknown>;
+  error?: string;
+}
+
+export interface AdminAuditLogDTO {
+  id: number;
+  managedClanId: number | null;
+  clanName: string;
+  category: AdminAuditCategory;
+  action: AdminAuditAction | string;
+  status: AdminAuditStatus;
+  targetType: string;
+  targetId: string;
+  targetLabel: string;
+  summary: string;
+  detail: AdminAuditDetail;
+  ipAddress: string;
+  userAgent: string;
+  createdAt: string;
+}
+
+export interface AdminAuditLogListResponse {
+  items: AdminAuditLogDTO[];
+  total: number;
+  limit: number;
+  offset: number;
+  hasMore: boolean;
+  categoryCounts: Record<AdminAuditCategory | 'all', number>;
+}

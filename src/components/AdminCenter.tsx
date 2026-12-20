@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Button,
   Card,
@@ -37,6 +37,7 @@ import type {
 } from '../../shared/types';
 import { api } from '../api/client';
 import { formatDateTime } from '../lib/format';
+import { AdminAuditLogPanel } from './AdminAuditLogPanel';
 import { ClanShield } from './ClanShield';
 
 interface AdminCenterProps {
@@ -44,7 +45,9 @@ interface AdminCenterProps {
   clans: ClanListItemDTO[];
   config: ClanConfigDTO;
   memberCount: number;
+  memberAccountIds: string[];
   protectedMembers: NonNullable<DashboardPayload['protectedMembers']>;
+  auditSignal?: number;
   onSelectClan: (slug: string) => void;
   onClanSlugChanged: (newSlug: string) => void;
   onClanDeleted: (fallbackSlug: string) => void;
@@ -66,7 +69,9 @@ export function AdminCenter({
   clans,
   config,
   memberCount,
+  memberAccountIds,
   protectedMembers,
+  auditSignal = 0,
   onSelectClan,
   onClanSlugChanged,
   onClanDeleted,
@@ -110,6 +115,10 @@ export function AdminCenter({
   const [hourW, setHourW] = useState(String(config.scoreHourWeight));
   const [squadW, setSquadW] = useState(String(config.scoreSquadBonus));
   const [savingCfg, setSavingCfg] = useState(false);
+  const [auditRefreshTick, setAuditRefreshTick] = useState(0);
+
+  const activeClanMemberIds = useMemo(() => new Set(memberAccountIds), [memberAccountIds]);
+  const bumpAuditRefresh = useCallback(() => setAuditRefreshTick((n) => n + 1), []);
 
   useEffect(() => {
     setManualClanId(config.clanId);
@@ -152,7 +161,7 @@ export function AdminCenter({
         </div>
         <h3 className="text-base font-bold text-slate-100">战队配置与同步中心（仅管理员可用）</h3>
         <p className="mt-1.5 max-w-md text-xs leading-relaxed text-slate-400">
-          登录后可新增或切换管理多个战队、批量导入成员、手动同步数据、确认同排队友以及维护内部保护名单。
+          登录后可新增或切换管理多个战队、批量导入成员、手动同步数据、确认同排队友、维护内部保护名单及查看管理员操作日志。
         </p>
         <Button className="mt-5" variant="primary" size="sm" onPress={onOpenLogin}>
           <Lock className="h-3.5 w-3.5" />
@@ -180,6 +189,7 @@ export function AdminCenter({
     try {
       await api.updateClan(clan.id, { isDefault: true });
       toast.success(`已将「${clan.clanName}」设为默认首页战队`);
+      bumpAuditRefresh();
       await onDataChanged();
     } catch (err) {
       toast.danger(err instanceof Error ? err.message : '设置默认战队失败');
@@ -199,6 +209,7 @@ export function AdminCenter({
       const res = await api.deleteClan(clan.id);
       toast.success(`已删除战队「${clan.clanName}」及其专属数据`);
       setConfirmDeleteId(null);
+      bumpAuditRefresh();
       if (clan.id === config.id) {
         onClanDeleted(res.fallbackClanSlug);
       } else {
@@ -222,6 +233,7 @@ export function AdminCenter({
         shard: editShard,
       });
       toast.success('战队基础信息与直达链接已更新');
+      bumpAuditRefresh();
       if (res.clan && res.clan.slug !== config.slug) {
         onClanSlugChanged(res.clan.slug);
       } else {
@@ -244,6 +256,7 @@ export function AdminCenter({
         `已从 ${res.matchedPlayer} 识别并绑定 [${res.clan.clanTag}] ${res.clan.clanName}`
       );
       setDetectIgn('');
+      bumpAuditRefresh();
       await onDataChanged();
     } catch (err) {
       toast.danger(err instanceof Error ? err.message : '自动识别失败');
@@ -259,6 +272,7 @@ export function AdminCenter({
     try {
       const res = await api.bindClanId(manualClanId.trim(), config.id);
       toast.success(`已校验并绑定战队 [${res.clan.clanTag}] ${res.clan.clanName}`);
+      bumpAuditRefresh();
       await onDataChanged();
     } catch (err) {
       toast.danger(err instanceof Error ? err.message : '绑定失败');
@@ -289,6 +303,7 @@ export function AdminCenter({
       ].filter(Boolean);
       const msg = parts.join(' · ');
       setImportSummary(msg);
+      bumpAuditRefresh();
       if (res.added.length > 0 || res.updated.length > 0) {
         setImportText('');
         toast.success(msg);
@@ -321,6 +336,7 @@ export function AdminCenter({
           forcePlayers: step === 1 && forcePlayers,
           clan: scope === 'clan' ? config.id : undefined,
           scope,
+          auditLog: step === 1,
         });
         totalPlayers += res.playersSynced;
         totalFetched += res.matchesFetched;
@@ -353,6 +369,7 @@ export function AdminCenter({
       );
       await onDataChanged();
       await loadAdminAux();
+      bumpAuditRefresh();
     } catch (err) {
       toast.danger(err instanceof Error ? err.message : '同步执行失败');
     } finally {
@@ -376,6 +393,7 @@ export function AdminCenter({
         config.id
       );
       toast.success(`已保存「${config.clanName}」的活跃阈值与贡献分权重`);
+      bumpAuditRefresh();
       await onDataChanged();
     } catch (err) {
       toast.danger(err instanceof Error ? err.message : '保存失败');
@@ -389,6 +407,7 @@ export function AdminCenter({
     try {
       const res = await api.checkDiscoveredClan(config.id);
       toast.success(`已检测 ${res.checked} 位疑似队友的战队归属`);
+      bumpAuditRefresh();
       await loadAdminAux();
     } catch (err) {
       toast.danger(err instanceof Error ? err.message : '检测失败');
@@ -413,6 +432,7 @@ export function AdminCenter({
       }
       await onDataChanged();
       await loadAdminAux();
+      bumpAuditRefresh();
     } catch (err) {
       toast.danger(err instanceof Error ? err.message : '添加失败');
     } finally {
@@ -423,6 +443,7 @@ export function AdminCenter({
   async function handleDismissDiscovered(accountId: string) {
     try {
       await api.dismissDiscovered(accountId, config.id);
+      bumpAuditRefresh();
       await loadAdminAux();
     } catch (err) {
       toast.danger(err instanceof Error ? err.message : '操作失败');
@@ -1063,6 +1084,15 @@ export function AdminCenter({
           )}
         </Card>
       </div>
+
+      {/* 4. ADMIN OPERATION AUDIT LOGS (READ-ONLY) */}
+      <AdminAuditLogPanel
+        config={config}
+        clanCount={clans.length}
+        refreshKey={auditSignal + auditRefreshTick}
+        activeClanMemberIds={activeClanMemberIds}
+        onSelectMember={onSelectMember}
+      />
     </div>
   );
 }
