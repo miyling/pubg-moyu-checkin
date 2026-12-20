@@ -147,10 +147,10 @@ export function RecentMatchesSection({
     <div className="space-y-3">
       {/* Header + Filter Pills */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 text-xs font-bold text-slate-200">
-          <Swords className="h-3.5 w-3.5 text-amber-400" />
+        <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-200">
+          <Swords className="h-3.5 w-3.5 text-amber-500 dark:text-amber-400" />
           <span>近期有效对局明细</span>
-          <span className="font-mono-num text-[11px] font-normal text-slate-400">
+          <span className="font-mono-num text-[11px] font-normal text-slate-500 dark:text-slate-400">
             (近 {counts.total} 场)
           </span>
         </div>
@@ -182,42 +182,42 @@ export function RecentMatchesSection({
       </div>
 
       {counts.total === 0 ? (
-        <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4 text-xs text-slate-400">
+        <div className="rounded-xl border border-slate-900/[0.08] bg-white p-4 text-xs text-slate-500 dark:border-white/[0.06] dark:bg-white/[0.02] dark:text-slate-400">
           近 14 天暂无对局记录。
         </div>
       ) : (
         <>
           {/* Recent Combat Form 4-Stat Strip */}
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            <div className="rounded-xl border border-white/[0.06] bg-white/[0.025] px-2.5 py-2">
-              <div className="text-[10.5px] text-slate-400">场均伤害</div>
-              <div className="font-mono-num mt-0.5 text-sm font-bold text-amber-300">
+            <div className="rounded-xl border border-slate-900/[0.08] bg-white px-2.5 py-2 dark:border-white/[0.06] dark:bg-white/[0.025]">
+              <div className="text-[10.5px] text-slate-500 dark:text-slate-400">场均伤害</div>
+              <div className="font-mono-num mt-0.5 text-sm font-bold text-amber-600 dark:text-amber-300">
                 {counts.avgDamage}
               </div>
             </div>
-            <div className="rounded-xl border border-white/[0.06] bg-white/[0.025] px-2.5 py-2">
-              <div className="text-[10.5px] text-slate-400">场均击杀 / 助</div>
-              <div className="font-mono-num mt-0.5 text-sm font-bold text-slate-100">
+            <div className="rounded-xl border border-slate-900/[0.08] bg-white px-2.5 py-2 dark:border-white/[0.06] dark:bg-white/[0.025]">
+              <div className="text-[10.5px] text-slate-500 dark:text-slate-400">场均击杀 / 助</div>
+              <div className="font-mono-num mt-0.5 text-sm font-bold text-slate-900 dark:text-slate-100">
                 {counts.avgKills}
-                <span className="ml-1 text-[11px] font-normal text-slate-400">
+                <span className="ml-1 text-[11px] font-normal text-slate-500 dark:text-slate-400">
                   / {counts.avgAssists}
                 </span>
               </div>
             </div>
-            <div className="rounded-xl border border-white/[0.06] bg-white/[0.025] px-2.5 py-2">
-              <div className="text-[10.5px] text-slate-400">前十率</div>
-              <div className="font-mono-num mt-0.5 flex items-baseline gap-1 text-sm font-bold text-emerald-400">
+            <div className="rounded-xl border border-slate-900/[0.08] bg-white px-2.5 py-2 dark:border-white/[0.06] dark:bg-white/[0.025]">
+              <div className="text-[10.5px] text-slate-500 dark:text-slate-400">前十率</div>
+              <div className="font-mono-num mt-0.5 flex items-baseline gap-1 text-sm font-bold text-emerald-600 dark:text-emerald-400">
                 <span>{counts.top10Rate}%</span>
                 {counts.wins > 0 && (
-                  <span className="text-[10.5px] font-semibold text-amber-300">
+                  <span className="text-[10.5px] font-semibold text-amber-600 dark:text-amber-300">
                     ({counts.wins}鸡)
                   </span>
                 )}
               </div>
             </div>
-            <div className="rounded-xl border border-white/[0.06] bg-white/[0.025] px-2.5 py-2">
-              <div className="text-[10.5px] text-slate-400">平均存活</div>
-              <div className="font-mono-num mt-0.5 text-sm font-bold text-sky-300">
+            <div className="rounded-xl border border-slate-900/[0.08] bg-white px-2.5 py-2 dark:border-white/[0.06] dark:bg-white/[0.025]">
+              <div className="text-[10.5px] text-slate-500 dark:text-slate-400">平均存活</div>
+              <div className="font-mono-num mt-0.5 text-sm font-bold text-sky-600 dark:text-sky-300">
                 {formatDurationMMSS(counts.avgSurvivedSec)}
               </div>
             </div>
@@ -225,7 +225,7 @@ export function RecentMatchesSection({
 
           {/* Match Telemetry Strips */}
           {filtered.length === 0 ? (
-            <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] px-4 py-6 text-center text-xs text-slate-400">
+            <div className="rounded-xl border border-slate-900/[0.08] bg-white px-4 py-6 text-center text-xs text-slate-500 dark:border-white/[0.06] dark:bg-white/[0.02] dark:text-slate-400">
               当前筛选条件下无匹配对局。
             </div>
           ) : (
@@ -245,21 +245,21 @@ export function RecentMatchesSection({
                 // Use explicit per-side border colors so :hover never clobbers the left accent bar
                 const cardAccent = isWin
                   ? isCardOpen
-                    ? 'border-y-amber-400/55 border-r-amber-400/55 border-l-amber-300 bg-gradient-to-r from-amber-500/[0.13] via-amber-500/[0.04] to-white/[0.025]'
-                    : 'border-y-amber-400/35 border-r-amber-400/35 border-l-amber-400 hover:border-y-amber-400/60 hover:border-r-amber-400/60 hover:border-l-amber-300 bg-gradient-to-r from-amber-500/[0.11] via-amber-500/[0.03] to-white/[0.02]'
+                    ? 'border-y-amber-500/55 border-r-amber-500/55 border-l-amber-500 bg-gradient-to-r from-amber-500/[0.12] via-amber-500/[0.04] to-white dark:border-y-amber-400/55 dark:border-r-amber-400/55 dark:border-l-amber-300 dark:from-amber-500/[0.13] dark:via-amber-500/[0.04] dark:to-white/[0.025]'
+                    : 'border-y-amber-500/35 border-r-amber-500/35 border-l-amber-500 hover:border-y-amber-500/60 hover:border-r-amber-500/60 hover:border-l-amber-600 bg-gradient-to-r from-amber-500/[0.1] via-amber-500/[0.03] to-white dark:border-y-amber-400/35 dark:border-r-amber-400/35 dark:border-l-amber-400 dark:hover:border-y-amber-400/60 dark:hover:border-r-amber-400/60 dark:hover:border-l-amber-300 dark:from-amber-500/[0.11] dark:via-amber-500/[0.03] dark:to-white/[0.02]'
                   : isTop10
                     ? isCardOpen
-                      ? 'border-y-emerald-400/45 border-r-emerald-400/45 border-l-emerald-300 bg-gradient-to-r from-emerald-500/[0.09] to-white/[0.025]'
-                      : 'border-y-emerald-400/22 border-r-emerald-400/22 border-l-emerald-400/90 hover:border-y-emerald-400/45 hover:border-r-emerald-400/45 hover:border-l-emerald-300 bg-gradient-to-r from-emerald-500/[0.07] to-white/[0.02]'
+                      ? 'border-y-emerald-500/45 border-r-emerald-500/45 border-l-emerald-500 bg-gradient-to-r from-emerald-500/[0.09] to-white dark:border-y-emerald-400/45 dark:border-r-emerald-400/45 dark:border-l-emerald-300 dark:from-emerald-500/[0.09] dark:to-white/[0.025]'
+                      : 'border-y-emerald-500/25 border-r-emerald-500/25 border-l-emerald-500 hover:border-y-emerald-500/50 hover:border-r-emerald-500/50 hover:border-l-emerald-600 bg-gradient-to-r from-emerald-500/[0.07] to-white dark:border-y-emerald-400/22 dark:border-r-emerald-400/22 dark:border-l-emerald-400/90 dark:hover:border-y-emerald-400/45 dark:hover:border-r-emerald-400/45 dark:hover:border-l-emerald-300 dark:from-emerald-500/[0.07] dark:to-white/[0.02]'
                     : isCardOpen
-                      ? 'border-y-white/20 border-r-white/20 border-l-slate-400 bg-white/[0.035]'
-                      : 'border-y-white/[0.08] border-r-white/[0.08] border-l-slate-500/80 hover:border-y-white/20 hover:border-r-white/20 hover:border-l-slate-400 bg-white/[0.025]';
+                      ? 'border-y-slate-900/20 border-r-slate-900/20 border-l-slate-500 bg-white dark:border-y-white/20 dark:border-r-white/20 dark:border-l-slate-400 dark:bg-white/[0.035]'
+                      : 'border-y-slate-900/[0.09] border-r-slate-900/[0.09] border-l-slate-400 hover:border-y-slate-900/20 hover:border-r-slate-900/20 hover:border-l-slate-500 bg-white dark:border-y-white/[0.08] dark:border-r-white/[0.08] dark:border-l-slate-500/80 dark:hover:border-y-white/20 dark:hover:border-r-white/20 dark:hover:border-l-slate-400 dark:bg-white/[0.025]';
 
                 const rankBadgeCls = isWin
                   ? 'bg-gradient-to-br from-yellow-300 to-amber-500 text-amber-950 shadow-[0_2px_10px_rgba(245,176,20,0.35)]'
                   : isTop10
-                    ? 'bg-emerald-500/18 text-emerald-300 border border-emerald-400/30'
-                    : 'bg-white/[0.06] text-slate-300 border border-white/[0.08]';
+                    ? 'bg-emerald-500/14 text-emerald-700 border border-emerald-500/30 dark:bg-emerald-500/18 dark:text-emerald-300 dark:border-emerald-400/30'
+                    : 'bg-slate-900/[0.06] text-slate-700 border border-slate-900/10 dark:bg-white/[0.06] dark:text-slate-300 dark:border-white/[0.08]';
 
                 const maxMemberDamage = roster
                   ? Math.max(...roster.members.map((m) => m.damageDealt), 0)
@@ -268,14 +268,14 @@ export function RecentMatchesSection({
                 return (
                   <div
                     key={r.matchId}
-                    className={`overflow-hidden rounded-xl border border-l-[3px] transition-colors ${cardAccent}`}
+                    className={`overflow-hidden rounded-xl border border-l-[3px] shadow-2xs transition-colors dark:shadow-none ${cardAccent}`}
                   >
                     {/* Clickable Match Summary */}
                     <button
                       type="button"
                       aria-expanded={isCardOpen}
                       onClick={() => toggleMatchRoster(r.matchId)}
-                      className="group block w-full cursor-pointer p-3 text-left focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-amber-400/60"
+                      className="group block w-full cursor-pointer p-3 text-left focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-amber-500/60 dark:focus-visible:ring-amber-400/60"
                     >
                       {/* Top row: Rank + Map + Mode + Type + Time + Expand Cue */}
                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -293,7 +293,7 @@ export function RecentMatchesSection({
                             {r.mapLabel}
                           </span>
 
-                          <span className="text-xs font-medium text-slate-200">
+                          <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
                             {formatGameMode(r.gameMode)}
                           </span>
 
@@ -319,14 +319,14 @@ export function RecentMatchesSection({
                         </div>
 
                         <div className="flex items-center gap-2">
-                          <span className="font-mono-num text-[11px] text-slate-400">
+                          <span className="font-mono-num text-[11px] text-slate-500 dark:text-slate-400">
                             {formatDateTime(r.matchCreatedAt)}
                           </span>
                           <span
                             className={`inline-flex items-center gap-0.5 rounded-md border px-1.5 py-0.5 text-[10.5px] font-medium transition-colors ${
                               isCardOpen
-                                ? 'border-amber-400/35 bg-amber-400/12 text-amber-200'
-                                : 'border-white/[0.08] bg-white/[0.04] text-slate-300 group-hover:border-white/18 group-hover:text-slate-100'
+                                ? 'border-amber-500/40 bg-amber-500/12 text-amber-800 dark:border-amber-400/35 dark:bg-amber-400/12 dark:text-amber-200'
+                                : 'border-slate-900/10 bg-slate-900/[0.04] text-slate-600 group-hover:border-slate-900/20 group-hover:text-slate-900 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-slate-300 dark:group-hover:border-white/18 dark:group-hover:text-slate-100'
                             }`}
                           >
                             <span>{isCardOpen ? '收起' : isSoloMode ? '详情' : '队伍'}</span>
@@ -340,42 +340,42 @@ export function RecentMatchesSection({
                       </div>
 
                       {/* Middle row: 3-column Combat Telemetry */}
-                      <div className="mt-2.5 grid grid-cols-3 gap-2 rounded-lg bg-black/25 px-2.5 py-2">
+                      <div className="mt-2.5 grid grid-cols-3 gap-2 rounded-lg bg-slate-900/[0.04] px-2.5 py-2 dark:bg-black/25">
                         <div>
-                          <div className="flex items-center gap-1 text-[10.5px] text-slate-400">
-                            <Crosshair className="h-3 w-3 text-slate-400" />
+                          <div className="flex items-center gap-1 text-[10.5px] text-slate-500 dark:text-slate-400">
+                            <Crosshair className="h-3 w-3 text-slate-500 dark:text-slate-400" />
                             <span>击杀 / 助攻</span>
                           </div>
                           <div className="font-mono-num mt-0.5 text-xs font-bold">
-                            <span className={r.kills >= 4 ? 'text-amber-300' : 'text-slate-100'}>
+                            <span className={r.kills >= 4 ? 'text-amber-600 dark:text-amber-300' : 'text-slate-900 dark:text-slate-100'}>
                               {r.kills} 杀
                             </span>
-                            <span className="ml-1 font-normal text-slate-400">
+                            <span className="ml-1 font-normal text-slate-500 dark:text-slate-400">
                               · {r.assists} 助
                             </span>
                           </div>
                         </div>
 
                         <div>
-                          <div className="flex items-center justify-between text-[10.5px] text-slate-400">
+                          <div className="flex items-center justify-between text-[10.5px] text-slate-500 dark:text-slate-400">
                             <span className="inline-flex items-center gap-1">
-                              <Flame className="h-3 w-3 text-amber-400/80" />
+                              <Flame className="h-3 w-3 text-amber-500 dark:text-amber-400/80" />
                               伤害
                             </span>
                             <span
                               className={`font-mono-num font-bold ${
-                                dmg >= 400 ? 'text-amber-300' : 'text-slate-200'
+                                dmg >= 400 ? 'text-amber-600 dark:text-amber-300' : 'text-slate-800 dark:text-slate-200'
                               }`}
                             >
                               {dmg}
                             </span>
                           </div>
-                          <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
+                          <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-900/10 dark:bg-white/[0.08]">
                             <div
                               className={`h-full rounded-full ${
                                 dmg >= 400
-                                  ? 'bg-gradient-to-r from-amber-500 to-yellow-300'
-                                  : 'bg-gradient-to-r from-sky-500 to-emerald-400'
+                                  ? 'bg-gradient-to-r from-amber-500 to-yellow-400 dark:to-yellow-300'
+                                  : 'bg-gradient-to-r from-sky-500 to-emerald-500 dark:to-emerald-400'
                               }`}
                               style={{ width: `${Math.max(dmg > 0 ? 6 : 0, dmgPct)}%` }}
                             />
@@ -383,11 +383,11 @@ export function RecentMatchesSection({
                         </div>
 
                         <div className="text-right">
-                          <div className="inline-flex items-center justify-end gap-1 text-[10.5px] text-slate-400">
+                          <div className="inline-flex items-center justify-end gap-1 text-[10.5px] text-slate-500 dark:text-slate-400">
                             <Clock className="h-3 w-3" />
                             <span>存活</span>
                           </div>
-                          <div className="font-mono-num mt-0.5 text-xs font-semibold text-slate-200">
+                          <div className="font-mono-num mt-0.5 text-xs font-semibold text-slate-800 dark:text-slate-200">
                             {formatDurationMMSS(r.timeSurvived)}
                           </div>
                         </div>
@@ -397,14 +397,14 @@ export function RecentMatchesSection({
                       <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
                         {r.clanTeammates.length > 0 ? (
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="inline-flex items-center gap-1 font-semibold text-amber-300">
+                            <span className="inline-flex items-center gap-1 font-semibold text-amber-700 dark:text-amber-300">
                               <Users className="h-3 w-3" />
                               战队同排
                             </span>
                             {r.clanTeammates.map((mate) => (
                               <span
                                 key={mate}
-                                className="rounded border border-amber-400/25 bg-amber-400/10 px-1.5 py-0.5 text-[10.5px] font-medium text-amber-200"
+                                className="rounded border border-amber-500/30 bg-amber-500/12 px-1.5 py-0.5 text-[10.5px] font-medium text-amber-800 dark:border-amber-400/25 dark:bg-amber-400/10 dark:text-amber-200"
                               >
                                 {mate}
                               </span>
@@ -414,21 +414,21 @@ export function RecentMatchesSection({
                           <span className="text-slate-500">单排 / 路人队伍</span>
                         )}
                         {isWin && (
-                          <span className="font-semibold text-amber-300">大吉大利 · 今晚吃鸡</span>
+                          <span className="font-semibold text-amber-700 dark:text-amber-300">大吉大利 · 今晚吃鸡</span>
                         )}
                       </div>
                     </button>
 
                     {/* Expanded Team / Squad Telemetry Panel */}
                     {isCardOpen && (
-                      <div className="border-t border-white/[0.07] bg-black/25 px-3 py-2.5">
+                      <div className="border-t border-slate-900/[0.08] bg-slate-900/[0.03] px-3 py-2.5 dark:border-white/[0.07] dark:bg-black/25">
                         {isRosterLoading ? (
-                          <div className="flex items-center justify-center gap-2 py-4 text-xs text-slate-400">
+                          <div className="flex items-center justify-center gap-2 py-4 text-xs text-slate-500 dark:text-slate-400">
                             <Spinner size="sm" />
                             <span>正在加载本局队伍数据…</span>
                           </div>
                         ) : rosterError ? (
-                          <div className="flex items-center justify-between gap-2 rounded-lg border border-rose-400/20 bg-rose-500/[0.07] px-2.5 py-2 text-xs text-rose-200">
+                          <div className="flex items-center justify-between gap-2 rounded-lg border border-rose-500/25 bg-rose-500/[0.08] px-2.5 py-2 text-xs text-rose-700 dark:border-rose-400/20 dark:bg-rose-500/[0.07] dark:text-rose-200">
                             <span>{rosterError}</span>
                             <Button
                               size="sm"
@@ -443,46 +443,46 @@ export function RecentMatchesSection({
                           <div className="space-y-2">
                             {/* Squad Aggregate Summary Strip */}
                             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                              <div className="flex items-center gap-1.5 font-semibold text-slate-200">
-                                <Users className="h-3.5 w-3.5 text-amber-400" />
+                              <div className="flex items-center gap-1.5 font-semibold text-slate-800 dark:text-slate-200">
+                                <Users className="h-3.5 w-3.5 text-amber-500 dark:text-amber-400" />
                                 <span>
                                   {roster.members.length > 1
                                     ? `全队表现（${roster.members.length} 人）`
                                     : '本局详细表现'}
                                 </span>
                                 {!roster.isComplete && (
-                                  <span className="rounded border border-slate-500/30 bg-slate-500/15 px-1.5 py-0.5 text-[10px] font-normal text-slate-300">
+                                  <span className="rounded border border-slate-900/12 bg-slate-900/[0.05] px-1.5 py-0.5 text-[10px] font-normal text-slate-600 dark:border-slate-500/30 dark:bg-slate-500/15 dark:text-slate-300">
                                     仅战队成员
                                   </span>
                                 )}
                               </div>
 
-                              <div className="font-mono-num flex flex-wrap items-center gap-1.5 text-[10.5px] text-slate-300">
+                              <div className="font-mono-num flex flex-wrap items-center gap-1.5 text-[10.5px] text-slate-600 dark:text-slate-300">
                                 <span>
-                                  <span className="font-bold text-slate-100">
+                                  <span className="font-bold text-slate-900 dark:text-slate-100">
                                     {roster.totals.kills}
                                   </span>{' '}
                                   杀
                                 </span>
-                                <span className="text-slate-600">·</span>
+                                <span className="text-slate-400 dark:text-slate-600">·</span>
                                 <span>
-                                  <span className="font-semibold text-slate-200">
+                                  <span className="font-semibold text-slate-800 dark:text-slate-200">
                                     {roster.totals.assists}
                                   </span>{' '}
                                   助
                                 </span>
-                                <span className="text-slate-600">·</span>
+                                <span className="text-slate-400 dark:text-slate-600">·</span>
                                 <span>
-                                  <span className="font-bold text-amber-300">
+                                  <span className="font-bold text-amber-600 dark:text-amber-300">
                                     {roster.totals.damageDealt}
                                   </span>{' '}
                                   伤
                                 </span>
                                 {roster.totals.dbnos > 0 && (
                                   <>
-                                    <span className="text-slate-600">·</span>
+                                    <span className="text-slate-400 dark:text-slate-600">·</span>
                                     <span>
-                                      <span className="font-semibold text-slate-200">
+                                      <span className="font-semibold text-slate-800 dark:text-slate-200">
                                         {roster.totals.dbnos}
                                       </span>{' '}
                                       倒
@@ -491,9 +491,9 @@ export function RecentMatchesSection({
                                 )}
                                 {roster.totals.revives > 0 && (
                                   <>
-                                    <span className="text-slate-600">·</span>
+                                    <span className="text-slate-400 dark:text-slate-600">·</span>
                                     <span>
-                                      <span className="font-semibold text-emerald-300">
+                                      <span className="font-semibold text-emerald-600 dark:text-emerald-300">
                                         {roster.totals.revives}
                                       </span>{' '}
                                       扶
@@ -524,10 +524,10 @@ export function RecentMatchesSection({
                                 const deathLabel = formatDeathType(m.deathType, roster.won);
 
                                 const rowSurface = m.isSelf
-                                  ? 'border-amber-400/30 bg-amber-400/[0.07]'
+                                  ? 'border-amber-500/35 bg-amber-500/[0.08] dark:border-amber-400/30 dark:bg-amber-400/[0.07]'
                                   : m.isClanMember
-                                    ? 'border-white/[0.08] bg-white/[0.03]'
-                                    : 'border-white/[0.05] bg-white/[0.015]';
+                                    ? 'border-slate-900/[0.09] bg-white dark:border-white/[0.08] dark:bg-white/[0.03]'
+                                    : 'border-slate-900/[0.06] bg-white/70 dark:border-white/[0.05] dark:bg-white/[0.015]';
 
                                 return (
                                   <div
@@ -541,14 +541,16 @@ export function RecentMatchesSection({
                                             type="button"
                                             onClick={() => onSelectMember(m.accountId)}
                                             title={`查看 ${m.playerName} 的活跃档案`}
-                                            className="cursor-pointer truncate text-left text-xs font-semibold text-amber-200 transition-colors hover:text-amber-100 hover:underline"
+                                            className="cursor-pointer truncate text-left text-xs font-semibold text-amber-700 transition-colors hover:text-amber-900 hover:underline dark:text-amber-200 dark:hover:text-amber-100"
                                           >
                                             {m.playerName}
                                           </button>
                                         ) : (
                                           <span
                                             className={`truncate text-xs font-semibold ${
-                                              m.isSelf ? 'text-slate-50' : 'text-slate-200'
+                                              m.isSelf
+                                                ? 'text-slate-950 dark:text-slate-50'
+                                                : 'text-slate-800 dark:text-slate-200'
                                             }`}
                                           >
                                             {m.playerName}
@@ -556,27 +558,27 @@ export function RecentMatchesSection({
                                         )}
 
                                         {m.isSelf ? (
-                                          <span className="shrink-0 rounded bg-amber-400/20 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-200">
+                                          <span className="shrink-0 rounded bg-amber-500/20 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-800 dark:bg-amber-400/20 dark:text-amber-200">
                                             本人
                                           </span>
                                         ) : m.isClanMember ? (
-                                          <span className="shrink-0 rounded border border-amber-400/25 bg-amber-400/10 px-1.5 py-0.5 text-[9.5px] font-medium text-amber-200">
+                                          <span className="shrink-0 rounded border border-amber-500/30 bg-amber-500/12 px-1.5 py-0.5 text-[9.5px] font-medium text-amber-800 dark:border-amber-400/25 dark:bg-amber-400/10 dark:text-amber-200">
                                             战队
                                           </span>
                                         ) : (
-                                          <span className="shrink-0 rounded bg-white/[0.06] px-1.5 py-0.5 text-[9.5px] text-slate-400">
+                                          <span className="shrink-0 rounded bg-slate-900/[0.06] px-1.5 py-0.5 text-[9.5px] text-slate-500 dark:bg-white/[0.06] dark:text-slate-400">
                                             路人
                                           </span>
                                         )}
 
                                         {isMvp && (
-                                          <span className="shrink-0 rounded bg-yellow-400/20 px-1.5 py-0.5 text-[9.5px] font-bold text-yellow-300">
+                                          <span className="shrink-0 rounded bg-amber-500/20 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-800 dark:bg-yellow-400/20 dark:text-yellow-300">
                                             MVP
                                           </span>
                                         )}
 
                                         {m.nickname && (
-                                          <span className="hidden truncate text-[10.5px] text-slate-400 sm:inline">
+                                          <span className="hidden truncate text-[10.5px] text-slate-500 dark:text-slate-400 sm:inline">
                                             ({m.nickname})
                                           </span>
                                         )}
@@ -586,18 +588,18 @@ export function RecentMatchesSection({
                                         <span
                                           className={`text-xs font-bold ${
                                             m.damageDealt >= 400
-                                              ? 'text-amber-300'
-                                              : 'text-slate-100'
+                                              ? 'text-amber-600 dark:text-amber-300'
+                                              : 'text-slate-900 dark:text-slate-100'
                                           }`}
                                         >
                                           {m.damageDealt}
-                                          <span className="ml-0.5 text-[10px] font-normal text-slate-400">
+                                          <span className="ml-0.5 text-[10px] font-normal text-slate-500 dark:text-slate-400">
                                             伤
                                           </span>
                                         </span>
                                         {roster.members.length > 1 &&
                                           roster.totals.damageDealt > 0 && (
-                                            <span className="text-[10px] text-slate-400">
+                                            <span className="text-[10px] text-slate-500 dark:text-slate-400">
                                               {dmgSharePct}%
                                             </span>
                                           )}
@@ -605,14 +607,14 @@ export function RecentMatchesSection({
                                     </div>
 
                                     {/* Relative Team Damage Share Bar */}
-                                    <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-white/[0.07]">
+                                    <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-slate-900/10 dark:bg-white/[0.07]">
                                       <div
                                         className={`h-full rounded-full ${
                                           m.isSelf
-                                            ? 'bg-gradient-to-r from-amber-500 to-yellow-300'
+                                            ? 'bg-gradient-to-r from-amber-500 to-yellow-400 dark:to-yellow-300'
                                             : m.isClanMember
-                                              ? 'bg-gradient-to-r from-sky-400 to-emerald-400'
-                                              : 'bg-slate-400/65'
+                                              ? 'bg-gradient-to-r from-sky-500 to-emerald-500 dark:from-sky-400 dark:to-emerald-400'
+                                              : 'bg-slate-400/75 dark:bg-slate-400/65'
                                         }`}
                                         style={{ width: `${barWidth}%` }}
                                       />
@@ -620,41 +622,41 @@ export function RecentMatchesSection({
 
                                     {/* Combat Detail Row */}
                                     <div className="mt-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[10.5px]">
-                                      <div className="font-mono-num flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-slate-300">
+                                      <div className="font-mono-num flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-slate-600 dark:text-slate-300">
                                         <span>
                                           <span
                                             className={
                                               m.kills >= 4
-                                                ? 'font-bold text-amber-300'
-                                                : 'font-semibold text-slate-100'
+                                                ? 'font-bold text-amber-600 dark:text-amber-300'
+                                                : 'font-semibold text-slate-900 dark:text-slate-100'
                                             }
                                           >
                                             {m.kills}
                                           </span>{' '}
                                           杀
                                         </span>
-                                        <span className="text-slate-400">{m.assists} 助</span>
+                                        <span className="text-slate-500 dark:text-slate-400">{m.assists} 助</span>
                                         {m.dbnos > 0 && (
-                                          <span className="text-slate-400">{m.dbnos} 击倒</span>
+                                          <span className="text-slate-500 dark:text-slate-400">{m.dbnos} 击倒</span>
                                         )}
                                         {m.headshotKills > 0 && (
-                                          <span className="text-sky-300/90">
+                                          <span className="text-sky-600 dark:text-sky-300/90">
                                             {m.headshotKills} 爆头
                                           </span>
                                         )}
                                         {m.revives > 0 && (
-                                          <span className="text-emerald-300/90">
+                                          <span className="text-emerald-600 dark:text-emerald-300/90">
                                             {m.revives} 扶起
                                           </span>
                                         )}
                                         {m.longestKill >= 10 && (
-                                          <span className="text-slate-400">
+                                          <span className="text-slate-500 dark:text-slate-400">
                                             最远 {m.longestKill}m
                                           </span>
                                         )}
                                       </div>
 
-                                      <div className="font-mono-num flex items-center gap-1.5 text-slate-400">
+                                      <div className="font-mono-num flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
                                         {deathLabel && (
                                           <span className="text-[10px] text-slate-500">
                                             {deathLabel}
@@ -669,7 +671,7 @@ export function RecentMatchesSection({
                             </div>
 
                             {roster.note && (
-                              <div className="rounded-lg border border-white/[0.05] bg-white/[0.02] px-2.5 py-1.5 text-[10.5px] text-slate-400">
+                              <div className="rounded-lg border border-slate-900/[0.07] bg-white px-2.5 py-1.5 text-[10.5px] text-slate-500 dark:border-white/[0.05] dark:bg-white/[0.02] dark:text-slate-400">
                                 {roster.note}
                               </div>
                             )}

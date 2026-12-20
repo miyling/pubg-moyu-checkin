@@ -40,7 +40,7 @@ export function TacticalLoader({ exiting = false }: TacticalLoaderProps) {
       <div className="relative flex items-center justify-center">
         {/* Ambient golden drop glow */}
         <div
-          className="pointer-events-none absolute h-40 w-40 rounded-full bg-amber-400/10 blur-3xl"
+          className="pointer-events-none absolute h-40 w-40 rounded-full bg-amber-400/15 blur-3xl dark:bg-amber-400/10"
           aria-hidden="true"
         />
 
@@ -49,7 +49,7 @@ export function TacticalLoader({ exiting = false }: TacticalLoaderProps) {
           height="184"
           viewBox="0 0 180 180"
           fill="none"
-          className="relative drop-shadow-[0_14px_34px_rgba(0,0,0,0.55)]"
+          className="relative drop-shadow-[0_12px_28px_rgba(15,23,42,0.18)] dark:drop-shadow-[0_14px_34px_rgba(0,0,0,0.55)]"
           aria-hidden="true"
         >
           <defs>
@@ -84,20 +84,27 @@ export function TacticalLoader({ exiting = false }: TacticalLoaderProps) {
           </defs>
 
           {/* Outer tactical bezel & compass ticks */}
-          <circle cx="90" cy="90" r="80" stroke="rgba(255,255,255,0.06)" strokeWidth="1" strokeDasharray="2 6" />
-          <circle cx="90" cy="90" r="72.5" fill={`url(#${mapGradId})`} stroke="rgba(245,176,20,0.34)" strokeWidth="1.25" />
+          <circle
+            cx="90"
+            cy="90"
+            r="80"
+            className="stroke-slate-900/15 dark:stroke-white/[0.06]"
+            strokeWidth="1"
+            strokeDasharray="2 6"
+          />
+          <circle cx="90" cy="90" r="72.5" fill={`url(#${mapGradId})`} stroke="rgba(245,176,20,0.45)" strokeWidth="1.25" />
 
           {/* Cardinal viewfinder brackets */}
           <path
             d="M90 8V14M90 166V172M8 90H14M166 90H172"
             stroke="#F5B014"
-            strokeOpacity="0.78"
+            strokeOpacity="0.88"
             strokeWidth="1.6"
             strokeLinecap="round"
           />
           <path
             d="M32 32L36 36M148 32L144 36M32 148L36 144M148 148L144 144"
-            stroke="rgba(255,255,255,0.22)"
+            className="stroke-slate-900/25 dark:stroke-white/22"
             strokeWidth="1.2"
             strokeLinecap="round"
           />
@@ -234,25 +241,27 @@ export function TacticalLoader({ exiting = false }: TacticalLoaderProps) {
       {/* Title & Status */}
       <div className="mt-5 flex flex-col items-center text-center">
         <div className="flex items-center gap-2">
-          <span className="text-base font-bold tracking-wide text-slate-100">摸鱼考勤</span>
-          <span className="font-mono-num rounded-md border border-amber-400/30 bg-amber-400/10 px-1.5 py-0.5 text-[10px] font-semibold tracking-wider text-amber-300">
+          <span className="text-base font-bold tracking-wide text-slate-900 dark:text-slate-100">
+            摸鱼考勤
+          </span>
+          <span className="font-mono-num rounded-md border border-amber-500/35 bg-amber-500/12 px-1.5 py-0.5 text-[10px] font-semibold tracking-wider text-amber-700 dark:border-amber-400/30 dark:bg-amber-400/10 dark:text-amber-300">
             DROP IN
           </span>
         </div>
 
-        <p className="mt-2 h-4 text-xs text-slate-400 transition-opacity duration-300">
+        <p className="mt-2 h-4 text-xs text-slate-500 transition-opacity duration-300 dark:text-slate-400">
           {LOADING_TIPS[tipIdx]}
         </p>
 
         {/* Segmented tactical loading bar */}
-        <div className="relative mt-4 h-1.5 w-52 overflow-hidden rounded-full border border-white/[0.08] bg-white/[0.04]">
-          <div className="pubg-load-sweep h-full w-2/5 rounded-full bg-gradient-to-r from-transparent via-amber-400 to-yellow-200 shadow-[0_0_12px_rgba(245,176,20,0.6)]" />
+        <div className="relative mt-4 h-1.5 w-52 overflow-hidden rounded-full border border-slate-900/10 bg-slate-900/[0.06] dark:border-white/[0.08] dark:bg-white/[0.04]">
+          <div className="pubg-load-sweep h-full w-2/5 rounded-full bg-gradient-to-r from-transparent via-amber-500 to-amber-300 shadow-[0_0_12px_rgba(245,158,11,0.55)] dark:via-amber-400 dark:to-yellow-200 dark:shadow-[0_0_12px_rgba(245,176,20,0.6)]" />
           {/* Subtle HUD ticks */}
           <div
             className="pointer-events-none absolute inset-0"
             style={{
               backgroundImage:
-                'repeating-linear-gradient(90deg, transparent 0 18px, rgba(7,9,13,0.75) 18px 20px)',
+                'repeating-linear-gradient(90deg, transparent 0 18px, var(--background) 18px 20px)',
             }}
           />
         </div>

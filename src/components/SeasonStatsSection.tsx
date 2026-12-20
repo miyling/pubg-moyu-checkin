@@ -22,34 +22,34 @@ function getTierBadgeStyle(tier: string): string {
   switch (tier) {
     case 'Master':
     case 'Survivor':
-      return 'border-amber-400/45 bg-gradient-to-r from-amber-500/20 to-yellow-400/15 text-amber-200';
+      return 'border-amber-500/45 bg-gradient-to-r from-amber-500/18 to-yellow-400/18 text-amber-800 dark:border-amber-400/45 dark:from-amber-500/20 dark:to-yellow-400/15 dark:text-amber-200';
     case 'Diamond':
-      return 'border-sky-400/40 bg-sky-500/15 text-sky-200';
+      return 'border-sky-500/35 bg-sky-500/12 text-sky-700 dark:border-sky-400/40 dark:bg-sky-500/15 dark:text-sky-200';
     case 'Crystal':
-      return 'border-violet-400/40 bg-violet-500/15 text-violet-200';
+      return 'border-violet-500/35 bg-violet-500/12 text-violet-700 dark:border-violet-400/40 dark:bg-violet-500/15 dark:text-violet-200';
     case 'Platinum':
-      return 'border-cyan-400/40 bg-cyan-500/15 text-cyan-200';
+      return 'border-cyan-500/35 bg-cyan-500/12 text-cyan-700 dark:border-cyan-400/40 dark:bg-cyan-500/15 dark:text-cyan-200';
     case 'Gold':
-      return 'border-amber-400/35 bg-amber-500/12 text-amber-300';
+      return 'border-amber-500/35 bg-amber-500/12 text-amber-700 dark:border-amber-400/35 dark:bg-amber-500/12 dark:text-amber-300';
     case 'Silver':
-      return 'border-slate-300/30 bg-slate-400/12 text-slate-200';
+      return 'border-slate-400/35 bg-slate-500/10 text-slate-700 dark:border-slate-300/30 dark:bg-slate-400/12 dark:text-slate-200';
     case 'Bronze':
-      return 'border-orange-400/35 bg-orange-500/12 text-orange-200';
+      return 'border-orange-500/35 bg-orange-500/12 text-orange-700 dark:border-orange-400/35 dark:bg-orange-500/12 dark:text-orange-200';
     default:
-      return 'border-white/12 bg-white/[0.04] text-slate-300';
+      return 'border-slate-900/12 bg-slate-900/[0.04] text-slate-600 dark:border-white/12 dark:bg-white/[0.04] dark:text-slate-300';
   }
 }
 
 function kdColor(kd: number): string {
-  if (kd >= 3.0) return 'text-amber-300';
-  if (kd >= 2.0) return 'text-emerald-400';
-  return 'text-slate-100';
+  if (kd >= 3.0) return 'text-amber-600 dark:text-amber-300';
+  if (kd >= 2.0) return 'text-emerald-600 dark:text-emerald-400';
+  return 'text-slate-900 dark:text-slate-100';
 }
 
 function adrColor(adr: number): string {
-  if (adr >= 350) return 'text-amber-300';
-  if (adr >= 220) return 'text-sky-300';
-  return 'text-slate-100';
+  if (adr >= 350) return 'text-amber-600 dark:text-amber-300';
+  if (adr >= 220) return 'text-sky-600 dark:text-sky-300';
+  return 'text-slate-900 dark:text-slate-100';
 }
 
 export function SeasonStatsSection({ accountId, clanKey }: SeasonStatsSectionProps) {
@@ -167,11 +167,11 @@ export function SeasonStatsSection({ accountId, clanKey }: SeasonStatsSectionPro
     <div className="bento-surface rounded-2xl p-4 space-y-3">
       {/* Header + Season Selector + Refresh */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 text-xs font-bold text-slate-200">
-          <Award className="h-3.5 w-3.5 text-amber-400" />
+        <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-200">
+          <Award className="h-3.5 w-3.5 text-amber-500 dark:text-amber-400" />
           <span>赛季战绩</span>
           {data?.isFinal && (
-            <span className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[10px] font-medium text-slate-400">
+            <span className="rounded-full border border-slate-900/10 bg-slate-900/[0.04] px-2 py-0.5 text-[10px] font-medium text-slate-500 dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-400">
               已归档
             </span>
           )}
@@ -218,12 +218,12 @@ export function SeasonStatsSection({ accountId, clanKey }: SeasonStatsSectionPro
 
       {/* Body */}
       {loading ? (
-        <div className="flex items-center justify-center gap-2.5 py-8 text-xs text-slate-400">
+        <div className="flex items-center justify-center gap-2.5 py-8 text-xs text-slate-500 dark:text-slate-400">
           <Spinner size="sm" />
           <span>正在加载赛季战绩…</span>
         </div>
       ) : !activeTab ? (
-        <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] px-4 py-6 text-center text-xs text-slate-400">
+        <div className="rounded-xl border border-slate-900/[0.08] bg-slate-900/[0.025] px-4 py-6 text-center text-xs text-slate-500 dark:border-white/[0.06] dark:bg-white/[0.02] dark:text-slate-400">
           {data?.error || '该赛季暂无有效对局战绩。'}
         </div>
       ) : (
@@ -242,13 +242,13 @@ export function SeasonStatsSection({ accountId, clanKey }: SeasonStatsSectionPro
                 >
                   {tab.kind === 'ranked' && (
                     <Crown
-                      className={`h-3 w-3 ${isSelected ? 'text-amber-950' : 'text-amber-400'}`}
+                      className={`h-3 w-3 ${isSelected ? 'text-amber-950' : 'text-amber-600 dark:text-amber-400'}`}
                     />
                   )}
                   <span>{tab.label}</span>
                   <span
                     className={`font-mono-num text-[10.5px] ${
-                      isSelected ? 'opacity-80' : 'text-slate-400'
+                      isSelected ? 'opacity-80' : 'text-slate-500 dark:text-slate-400'
                     }`}
                   >
                     {tab.rounds}
@@ -260,7 +260,7 @@ export function SeasonStatsSection({ accountId, clanKey }: SeasonStatsSectionPro
 
           {/* Ranked Tier Banner */}
           {activeTab.kind === 'ranked' && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/20 bg-gradient-to-r from-amber-500/[0.08] via-white/[0.02] to-transparent px-3 py-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/25 bg-gradient-to-r from-amber-500/[0.1] via-amber-500/[0.03] to-transparent px-3 py-2.5 dark:border-amber-400/20 dark:from-amber-500/[0.08] dark:via-white/[0.02] dark:to-transparent">
               <div className="flex items-center gap-2.5">
                 <span
                   className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-bold ${getTierBadgeStyle(
@@ -271,19 +271,19 @@ export function SeasonStatsSection({ accountId, clanKey }: SeasonStatsSectionPro
                   {activeTab.data.currentTierLabel}
                 </span>
                 <div>
-                  <div className="font-mono-num text-sm font-extrabold text-slate-100">
+                  <div className="font-mono-num text-sm font-extrabold text-slate-900 dark:text-slate-100">
                     {activeTab.data.currentRankPoint.toLocaleString()}{' '}
-                    <span className="text-[11px] font-medium text-amber-300">RP</span>
+                    <span className="text-[11px] font-medium text-amber-600 dark:text-amber-300">RP</span>
                   </div>
-                  <div className="font-mono-num text-[10.5px] text-slate-400">
+                  <div className="font-mono-num text-[10.5px] text-slate-500 dark:text-slate-400">
                     最高 {activeTab.data.bestTierLabel} ·{' '}
                     {activeTab.data.bestRankPoint.toLocaleString()} RP
                   </div>
                 </div>
               </div>
               <div className="text-right">
-                <div className="text-[10.5px] text-slate-400">场均排名</div>
-                <div className="font-mono-num text-sm font-bold text-slate-100">
+                <div className="text-[10.5px] text-slate-500 dark:text-slate-400">场均排名</div>
+                <div className="font-mono-num text-sm font-bold text-slate-900 dark:text-slate-100">
                   #{activeTab.data.avgRank.toFixed(1)}
                 </div>
               </div>
@@ -292,8 +292,8 @@ export function SeasonStatsSection({ accountId, clanKey }: SeasonStatsSectionPro
 
           {/* Hero 3-Metric Combat Strip: KD / ADR / Win Rate */}
           <div className="grid grid-cols-3 gap-2">
-            <div className="rounded-xl border border-white/[0.07] bg-black/25 px-3 py-2.5">
-              <div className="text-[11px] text-slate-400">K/D</div>
+            <div className="rounded-xl border border-slate-900/[0.08] bg-slate-900/[0.03] px-3 py-2.5 dark:border-white/[0.07] dark:bg-black/25">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">K/D</div>
               <div className={`font-mono-num mt-0.5 text-lg font-extrabold ${kdColor(activeTab.data.kd)}`}>
                 {activeTab.data.kd.toFixed(2)}
               </div>
@@ -302,8 +302,8 @@ export function SeasonStatsSection({ accountId, clanKey }: SeasonStatsSectionPro
               </div>
             </div>
 
-            <div className="rounded-xl border border-white/[0.07] bg-black/25 px-3 py-2.5">
-              <div className="text-[11px] text-slate-400">场均伤害</div>
+            <div className="rounded-xl border border-slate-900/[0.08] bg-slate-900/[0.03] px-3 py-2.5 dark:border-white/[0.07] dark:bg-black/25">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">场均伤害</div>
               <div className={`font-mono-num mt-0.5 text-lg font-extrabold ${adrColor(activeTab.data.adr)}`}>
                 {activeTab.data.adr}
               </div>
@@ -312,9 +312,9 @@ export function SeasonStatsSection({ accountId, clanKey }: SeasonStatsSectionPro
               </div>
             </div>
 
-            <div className="rounded-xl border border-white/[0.07] bg-black/25 px-3 py-2.5">
-              <div className="text-[11px] text-slate-400">吃鸡率</div>
-              <div className="font-mono-num mt-0.5 text-lg font-extrabold text-emerald-400">
+            <div className="rounded-xl border border-slate-900/[0.08] bg-slate-900/[0.03] px-3 py-2.5 dark:border-white/[0.07] dark:bg-black/25">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">吃鸡率</div>
+              <div className="font-mono-num mt-0.5 text-lg font-extrabold text-emerald-600 dark:text-emerald-400">
                 {activeTab.data.winRate.toFixed(1)}%
               </div>
               <div className="font-mono-num mt-0.5 text-[10.5px] text-slate-500">
@@ -325,9 +325,9 @@ export function SeasonStatsSection({ accountId, clanKey }: SeasonStatsSectionPro
 
           {/* Secondary 4-Metric Telemetry Strip */}
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            <div className="rounded-xl border border-white/[0.05] bg-white/[0.02] px-2.5 py-2">
-              <div className="text-[10.5px] text-slate-400">前十率</div>
-              <div className="font-mono-num mt-0.5 text-xs font-bold text-slate-100">
+            <div className="rounded-xl border border-slate-900/[0.07] bg-slate-900/[0.02] px-2.5 py-2 dark:border-white/[0.05] dark:bg-white/[0.02]">
+              <div className="text-[10.5px] text-slate-500 dark:text-slate-400">前十率</div>
+              <div className="font-mono-num mt-0.5 text-xs font-bold text-slate-900 dark:text-slate-100">
                 {activeTab.data.top10Rate.toFixed(1)}%
               </div>
               <div className="font-mono-num text-[10px] text-slate-500">
@@ -337,9 +337,9 @@ export function SeasonStatsSection({ accountId, clanKey }: SeasonStatsSectionPro
               </div>
             </div>
 
-            <div className="rounded-xl border border-white/[0.05] bg-white/[0.02] px-2.5 py-2">
-              <div className="text-[10.5px] text-slate-400">爆头率</div>
-              <div className="font-mono-num mt-0.5 text-xs font-bold text-slate-100">
+            <div className="rounded-xl border border-slate-900/[0.07] bg-slate-900/[0.02] px-2.5 py-2 dark:border-white/[0.05] dark:bg-white/[0.02]">
+              <div className="text-[10.5px] text-slate-500 dark:text-slate-400">爆头率</div>
+              <div className="font-mono-num mt-0.5 text-xs font-bold text-slate-900 dark:text-slate-100">
                 {activeTab.data.headshotRate.toFixed(1)}%
               </div>
               <div className="font-mono-num text-[10px] text-slate-500">
@@ -347,11 +347,11 @@ export function SeasonStatsSection({ accountId, clanKey }: SeasonStatsSectionPro
               </div>
             </div>
 
-            <div className="rounded-xl border border-white/[0.05] bg-white/[0.02] px-2.5 py-2">
-              <div className="text-[10.5px] text-slate-400">
+            <div className="rounded-xl border border-slate-900/[0.07] bg-slate-900/[0.02] px-2.5 py-2 dark:border-white/[0.05] dark:bg-white/[0.02]">
+              <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
                 {activeTab.kind === 'normal' ? '最远击杀' : '平均存活'}
               </div>
-              <div className="font-mono-num mt-0.5 text-xs font-bold text-slate-100">
+              <div className="font-mono-num mt-0.5 text-xs font-bold text-slate-900 dark:text-slate-100">
                 {activeTab.kind === 'normal'
                   ? `${activeTab.data.longestKill} m`
                   : formatDurationMMSS(activeTab.data.avgSurvivedSec)}
@@ -363,11 +363,11 @@ export function SeasonStatsSection({ accountId, clanKey }: SeasonStatsSectionPro
               </div>
             </div>
 
-            <div className="rounded-xl border border-white/[0.05] bg-white/[0.02] px-2.5 py-2">
-              <div className="text-[10.5px] text-slate-400">
+            <div className="rounded-xl border border-slate-900/[0.07] bg-slate-900/[0.02] px-2.5 py-2 dark:border-white/[0.05] dark:bg-white/[0.02]">
+              <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
                 {activeTab.data.dBNOs > 0 || activeTab.data.revives > 0 ? '击倒 / 救援' : '总击杀'}
               </div>
-              <div className="font-mono-num mt-0.5 text-xs font-bold text-slate-100">
+              <div className="font-mono-num mt-0.5 text-xs font-bold text-slate-900 dark:text-slate-100">
                 {activeTab.data.dBNOs > 0 || activeTab.data.revives > 0
                   ? `${activeTab.data.dBNOs} / ${activeTab.data.revives}`
                   : `${activeTab.data.kills} 杀`}
@@ -393,7 +393,7 @@ export function SeasonStatsSection({ accountId, clanKey }: SeasonStatsSectionPro
                 : ''}
           </span>
           {data.rateLimited && (
-            <span className="text-amber-300/85">请求较频繁，暂显示已有缓存</span>
+            <span className="text-amber-600 dark:text-amber-300/85">请求较频繁，暂显示已有缓存</span>
           )}
         </div>
       )}

@@ -6,6 +6,60 @@
 @custom-variant dark (&:where(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *));
 
 @layer base {
+  :root:not(.dark):not([data-theme="dark"]),
+  .light,
+  [data-theme="light"] {
+    color-scheme: light;
+    --background: #f3f5f9;
+    --foreground: #0f172a;
+    --surface: #ffffff;
+    --surface-foreground: #0f172a;
+    --surface-secondary: #f8fafc;
+    --surface-secondary-foreground: #0f172a;
+    --surface-tertiary: #f1f5f9;
+    --surface-tertiary-foreground: #0f172a;
+    --overlay: #ffffff;
+    --overlay-foreground: #0f172a;
+    --muted: #64748b;
+    --default: #eef2f6;
+    --default-hover: #e2e8f0;
+    --default-foreground: #1e293b;
+    --accent: #f5b014;
+    --accent-hover: #e4a10a;
+    --accent-foreground: #0f172a;
+    --accent-soft: rgba(245, 158, 11, 0.14);
+    --accent-soft-foreground: #92400e;
+    --accent-soft-hover: rgba(245, 158, 11, 0.2);
+    --focus: #d97706;
+    --border: rgba(15, 23, 42, 0.1);
+    --separator: rgba(15, 23, 42, 0.08);
+    --backdrop: rgba(15, 23, 42, 0.38);
+    --field-background: #ffffff;
+    --field-foreground: #0f172a;
+    --field-placeholder: #94a3b8;
+    --field-border: rgba(15, 23, 42, 0.15);
+    --field-shadow: 0 0 0 1px rgba(15, 23, 42, 0.12), 0 1px 2px 0 rgba(15, 23, 42, 0.04);
+    --surface-shadow: 0 0 0 1px rgba(15, 23, 42, 0.07), 0 2px 6px 0 rgba(15, 23, 42, 0.04);
+    --overlay-shadow:
+      0 2px 10px 0 rgba(15, 23, 42, 0.08), 0 16px 36px 0 rgba(15, 23, 42, 0.12),
+      0 0 0 1px rgba(15, 23, 42, 0.08);
+    --segment: #ffffff;
+    --segment-foreground: #0f172a;
+    --success: #10b981;
+    --success-foreground: #ffffff;
+    --success-soft: rgba(16, 185, 129, 0.13);
+    --success-soft-foreground: #047857;
+    --warning: #f59e0b;
+    --warning-foreground: #0f172a;
+    --warning-soft: rgba(245, 158, 11, 0.14);
+    --warning-soft-foreground: #92400e;
+    --danger: #ef4444;
+    --danger-foreground: #ffffff;
+    --danger-soft: rgba(239, 68, 68, 0.11);
+    --danger-soft-foreground: #b91c1c;
+    --danger-soft-hover: rgba(239, 68, 68, 0.17);
+  }
+
   .dark,
   [data-theme="dark"] {
     color-scheme: dark;
@@ -21,21 +75,40 @@
     --overlay-foreground: #edf2f7;
     --muted: #8a9bb0;
     --default: #1c2432;
+    --default-hover: #242e40;
     --default-foreground: #e2e8f0;
     --accent: #f5b014;
+    --accent-hover: #e5a108;
     --accent-foreground: #0b0e11;
+    --accent-soft: rgba(245, 176, 20, 0.14);
+    --accent-soft-foreground: #fcd34d;
+    --accent-soft-hover: rgba(245, 176, 20, 0.2);
     --focus: #f5b014;
     --border: rgba(255, 255, 255, 0.085);
     --separator: rgba(255, 255, 255, 0.075);
+    --backdrop: rgba(0, 0, 0, 0.6);
     --field-background: #0e131c;
     --field-foreground: #edf2f7;
     --field-placeholder: #6b7d92;
     --field-border: rgba(255, 255, 255, 0.11);
+    --field-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12), 0 1px 2px 0 rgba(0, 0, 0, 0.4);
+    --surface-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 1px 2px 0 rgba(0, 0, 0, 0.4);
+    --overlay-shadow: 0 0 1px 0 rgba(255, 255, 255, 0.25) inset, 0 18px 42px rgba(0, 0, 0, 0.5);
     --segment: #202a3a;
     --segment-foreground: #f8fafc;
     --success: #10b981;
+    --success-foreground: #0b0e11;
+    --success-soft: rgba(16, 185, 129, 0.14);
+    --success-soft-foreground: #6ee7b7;
     --warning: #f59e0b;
+    --warning-foreground: #0b0e11;
+    --warning-soft: rgba(245, 158, 11, 0.14);
+    --warning-soft-foreground: #fcd34d;
     --danger: #ef4444;
+    --danger-foreground: #ffffff;
+    --danger-soft: rgba(239, 68, 68, 0.15);
+    --danger-soft-foreground: #fca5a5;
+    --danger-soft-hover: rgba(239, 68, 68, 0.22);
   }
 
   html,
@@ -57,7 +130,7 @@
 }
 
 @layer components {
-  /* Unified HeroUI button sizing & optical edge balance on dark obsidian surfaces */
+  /* Unified HeroUI button sizing & optical edge balance across light & dark surfaces */
   .button {
     @apply h-9 px-4 text-[13.5px] font-medium;
   }
@@ -71,21 +144,60 @@
   }
 
   .button--primary {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.35),
+      0 1px 2px rgba(180, 83, 9, 0.18);
+  }
+
+  .dark .button--primary,
+  [data-theme="dark"] .button--primary {
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
   }
 
   .button--secondary {
+    --button-fg: var(--default-foreground);
+    box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.11);
+  }
+
+  .dark .button--secondary,
+  [data-theme="dark"] .button--secondary {
     --button-fg: #e2e8f0;
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.11);
   }
 
   .button--danger-soft {
+    box-shadow: inset 0 0 0 1px rgba(225, 29, 72, 0.22);
+  }
+
+  .dark .button--danger-soft,
+  [data-theme="dark"] .button--danger-soft {
     box-shadow: inset 0 0 0 1px rgba(244, 63, 94, 0.22);
+  }
+
+  .tabs__indicator {
+    box-shadow:
+      0 1px 3px rgba(15, 23, 42, 0.09),
+      0 0 0 1px rgba(15, 23, 42, 0.06);
+  }
+
+  .dark .tabs__indicator,
+  [data-theme="dark"] .tabs__indicator {
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
   }
 }
 
 .app-canvas {
   min-height: 100vh;
+  background-color: #f3f5f9;
+  background-image:
+    radial-gradient(ellipse 75% 360px at 50% -110px, rgba(245, 158, 11, 0.12), transparent 72%),
+    radial-gradient(circle at 86% 12%, rgba(14, 165, 233, 0.07), transparent 42%),
+    radial-gradient(rgba(15, 23, 42, 0.055) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 24px 24px;
+}
+
+.dark .app-canvas,
+[data-theme="dark"] .app-canvas {
   background-color: #07090d;
   background-image:
     radial-gradient(ellipse 75% 360px at 50% -110px, rgba(245, 176, 20, 0.13), transparent 72%),
@@ -100,6 +212,16 @@
 }
 
 .bento-surface {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(249, 250, 252, 0.95));
+  border: 1px solid rgba(15, 23, 42, 0.085);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 10px 28px rgba(15, 23, 42, 0.055),
+    0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.dark .bento-surface,
+[data-theme="dark"] .bento-surface {
   background: linear-gradient(180deg, rgba(20, 26, 36, 0.92), rgba(13, 17, 24, 0.95));
   border: 1px solid rgba(255, 255, 255, 0.08);
   box-shadow:
@@ -116,12 +238,28 @@
   top: 0;
   left: 18px;
   right: 18px;
-  height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(245, 176, 20, 0.58), transparent);
+  height: 1.5px;
+  background: linear-gradient(90deg, transparent, rgba(217, 119, 6, 0.55), transparent);
   pointer-events: none;
 }
 
+.dark .bento-gold-top::before,
+[data-theme="dark"] .bento-gold-top::before {
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(245, 176, 20, 0.58), transparent);
+}
+
 .glass-topbar {
+  background: rgba(255, 255, 255, 0.84);
+  backdrop-filter: blur(14px);
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 10px 28px rgba(15, 23, 42, 0.06);
+}
+
+.dark .glass-topbar,
+[data-theme="dark"] .glass-topbar {
   background: rgba(14, 18, 26, 0.78);
   backdrop-filter: blur(14px);
   border: 1px solid rgba(255, 255, 255, 0.085);
@@ -133,10 +271,10 @@
 @keyframes pulseLive {
   0%,
   100% {
-    box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.55);
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.5);
   }
   50% {
-    box-shadow: 0 0 0 5px rgba(52, 211, 153, 0);
+    box-shadow: 0 0 0 5px rgba(16, 185, 129, 0);
   }
 }
 
@@ -144,9 +282,14 @@
   width: 7px;
   height: 7px;
   border-radius: 9999px;
-  background: #34d399;
+  background: #10b981;
   display: inline-block;
   animation: pulseLive 2.4s infinite;
+}
+
+.dark .live-dot,
+[data-theme="dark"] .live-dot {
+  background: #34d399;
 }
 
 /* PUBG First-Screen Tactical Drop Loader */
@@ -287,7 +430,7 @@
   }
 }
 
-/* Custom sleek dark scrollbar */
+/* Custom sleek scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -296,9 +439,18 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.14);
+  background: rgba(15, 23, 42, 0.16);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
+  background: rgba(15, 23, 42, 0.28);
+}
+
+.dark ::-webkit-scrollbar-thumb,
+[data-theme="dark"] ::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+}
+.dark ::-webkit-scrollbar-thumb:hover,
+[data-theme="dark"] ::-webkit-scrollbar-thumb:hover {
   background: rgba(255, 255, 255, 0.24);
 }

@@ -97,14 +97,14 @@ export function TacticalDatePicker({
                   e.stopPropagation();
                   onChange('');
                 }}
-                className="inline-flex size-5 cursor-pointer items-center justify-center rounded-full text-slate-400 transition-colors hover:bg-white/10 hover:text-slate-100"
+                className="inline-flex size-5 cursor-pointer items-center justify-center rounded-full text-slate-500 transition-colors hover:bg-slate-900/10 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-slate-100"
               >
                 <X className="h-3 w-3" />
               </button>
             )}
             <DatePicker.Trigger
               aria-label="打开日历选择日期"
-              className="inline-flex size-6 items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-white/[0.08] hover:text-slate-100"
+              className="inline-flex size-6 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-slate-900/[0.08] hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/[0.08] dark:hover:text-slate-100"
             >
               <DatePicker.TriggerIndicator />
             </DatePicker.Trigger>
@@ -115,7 +115,7 @@ export function TacticalDatePicker({
       <DatePicker.Popover
         placement={placement}
         shouldCloseOnInteractOutside={(el) => !groupRef.current?.contains(el)}
-        className="rounded-2xl border border-white/12 bg-[#131924] p-3.5 shadow-2xl"
+        className="rounded-2xl border border-slate-900/10 bg-overlay p-3.5 shadow-2xl dark:border-white/12"
       >
         <Calendar
           aria-label={ariaLabel}
@@ -148,7 +148,7 @@ export function TacticalDatePicker({
         </Calendar>
 
         {/* Tactical Quick Expiry Presets */}
-        <div className="mt-3 flex items-center justify-between gap-2 border-t border-white/[0.08] pt-2.5 text-[11px]">
+        <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-900/[0.08] pt-2.5 text-[11px] dark:border-white/[0.08]">
           <div className="flex items-center gap-1">
             {(
               [
@@ -161,7 +161,7 @@ export function TacticalDatePicker({
                 key={label}
                 type="button"
                 onClick={() => applyQuickDays(offset)}
-                className="cursor-pointer rounded-md border border-white/[0.08] bg-white/[0.04] px-2 py-1 font-medium text-slate-200 transition-colors hover:border-amber-400/35 hover:bg-amber-400/12 hover:text-amber-200"
+                className="cursor-pointer rounded-md border border-slate-900/10 bg-slate-900/[0.03] px-2 py-1 font-medium text-slate-700 transition-colors hover:border-amber-500/40 hover:bg-amber-500/12 hover:text-amber-800 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-slate-200 dark:hover:border-amber-400/35 dark:hover:bg-amber-400/12 dark:hover:text-amber-200"
               >
                 {label}
               </button>
@@ -175,7 +175,7 @@ export function TacticalDatePicker({
                 onChange('');
                 setIsOpen(false);
               }}
-              className="cursor-pointer rounded-md px-1.5 py-1 text-slate-400 transition-colors hover:bg-white/[0.06] hover:text-slate-200"
+              className="cursor-pointer rounded-md px-1.5 py-1 text-slate-500 transition-colors hover:bg-slate-900/[0.06] hover:text-slate-800 dark:text-slate-400 dark:hover:bg-white/[0.06] dark:hover:text-slate-200"
             >
               清除
             </button>

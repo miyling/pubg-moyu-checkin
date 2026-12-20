@@ -120,19 +120,19 @@ export function CreateClanModal({
       variant="blur"
     >
       <Modal.Container size="md">
-        <Modal.Dialog className="border border-white/12 bg-[#131924]">
+        <Modal.Dialog className="border border-slate-900/10 bg-overlay shadow-2xl dark:border-white/12">
           <Modal.CloseTrigger />
           <form onSubmit={handleSubmit}>
             <Modal.Header>
               <div className="flex items-center gap-2">
-                <span className="grid h-8 w-8 place-items-center rounded-lg bg-amber-400/15 text-amber-300">
+                <span className="grid h-8 w-8 place-items-center rounded-lg bg-amber-500/15 text-amber-600 dark:bg-amber-400/15 dark:text-amber-300">
                   <ShieldPlus className="h-4 w-4" />
                 </span>
                 <div>
-                  <Modal.Heading className="text-base font-bold text-slate-50">
+                  <Modal.Heading className="text-base font-bold text-slate-900 dark:text-slate-50">
                     新增管理战队
                   </Modal.Heading>
-                  <p className="text-xs text-slate-400">
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
                     新战队拥有独立的成员名单、活跃阈值、动态流与直达分享链接
                   </p>
                 </div>
@@ -144,7 +144,7 @@ export function CreateClanModal({
                 selectedKey={mode}
                 onSelectionChange={(k) => setMode(String(k) as CreateMode)}
               >
-                <Tabs.ListContainer className="w-full border border-white/[0.08] bg-[#0c1017]">
+                <Tabs.ListContainer className="w-full border border-slate-900/[0.08] bg-slate-900/[0.04] dark:border-white/[0.08] dark:bg-[#0c1017]">
                   <Tabs.List className="grid w-full grid-cols-3 bg-transparent p-1">
                     <Tabs.Tab id="detect" className="py-1.5 text-xs">
                       成员 ID 识别
@@ -163,7 +163,7 @@ export function CreateClanModal({
 
                 <Tabs.Panel id="detect" className="mt-3 space-y-3 p-0">
                   <div className="space-y-1.5">
-                    <Label className="text-xs font-medium text-slate-200">
+                    <Label className="text-xs font-medium text-slate-700 dark:text-slate-200">
                       任意一位在队成员的游戏 ID（推荐）
                     </Label>
                     <Input
@@ -179,7 +179,7 @@ export function CreateClanModal({
                     isSelected={addPlayerToRoster}
                     onChange={setAddPlayerToRoster}
                   >
-                    <Checkbox.Content className="gap-2 text-xs text-slate-300">
+                    <Checkbox.Content className="gap-2 text-xs text-slate-600 dark:text-slate-300">
                       <Checkbox.Control>
                         <Checkbox.Indicator />
                       </Checkbox.Control>
@@ -190,7 +190,7 @@ export function CreateClanModal({
 
                 <Tabs.Panel id="bind" className="mt-3 space-y-3 p-0">
                   <div className="space-y-1.5">
-                    <Label className="text-xs font-medium text-slate-200">
+                    <Label className="text-xs font-medium text-slate-700 dark:text-slate-200">
                       PUBG 官方 Clan ID
                     </Label>
                     <Input
@@ -206,7 +206,7 @@ export function CreateClanModal({
                 <Tabs.Panel id="manual" className="mt-3 space-y-3 p-0">
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                     <div className="space-y-1.5 sm:col-span-2">
-                      <Label className="text-xs font-medium text-slate-200">战队名称</Label>
+                      <Label className="text-xs font-medium text-slate-700 dark:text-slate-200">战队名称</Label>
                       <Input
                         value={clanName}
                         onChange={(e) => setClanName(e.target.value)}
@@ -215,7 +215,7 @@ export function CreateClanModal({
                       />
                     </div>
                     <div className="space-y-1.5">
-                      <Label className="text-xs font-medium text-slate-200">战队标签（可选）</Label>
+                      <Label className="text-xs font-medium text-slate-700 dark:text-slate-200">战队标签（可选）</Label>
                       <Input
                         value={clanTag}
                         onChange={(e) => setClanTag(e.target.value)}
@@ -224,16 +224,16 @@ export function CreateClanModal({
                       />
                     </div>
                   </div>
-                  <p className="text-[11.5px] text-slate-400">
+                  <p className="text-[11.5px] text-slate-500 dark:text-slate-400">
                     先创建空战队后，随时可在后台补绑官方 Clan ID 或直接导入成员。
                   </p>
                 </Tabs.Panel>
               </Tabs>
 
               {/* Shared optional platform & shareable URL slug */}
-              <div className="grid grid-cols-1 gap-3 border-t border-white/[0.07] pt-3 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-3 border-t border-slate-900/[0.08] pt-3 dark:border-white/[0.07] sm:grid-cols-2">
                 <div className="space-y-1.5">
-                  <Label className="text-xs text-slate-400">游戏平台分片</Label>
+                  <Label className="text-xs text-slate-500 dark:text-slate-400">游戏平台分片</Label>
                   <Select
                     aria-label="游戏平台分片"
                     value={shard}
@@ -257,7 +257,7 @@ export function CreateClanModal({
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label className="text-xs text-slate-400">链接标识（可选，默认自动生成）</Label>
+                  <Label className="text-xs text-slate-500 dark:text-slate-400">链接标识（可选，默认自动生成）</Label>
                   <Input
                     value={slug}
                     onChange={(e) =>

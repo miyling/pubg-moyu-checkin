@@ -156,11 +156,11 @@ export function AdminCenter({
   if (!isAdmin) {
     return (
       <Card className="bento-surface mt-4 flex flex-col items-center justify-center rounded-2xl px-6 py-16 text-center">
-        <div className="mb-4 grid h-14 w-14 place-items-center rounded-2xl bg-amber-400/12 text-amber-300">
+        <div className="mb-4 grid h-14 w-14 place-items-center rounded-2xl bg-amber-500/12 text-amber-600 dark:bg-amber-400/12 dark:text-amber-300">
           <Settings className="h-7 w-7" />
         </div>
-        <h3 className="text-base font-bold text-slate-100">战队配置与同步中心（仅管理员可用）</h3>
-        <p className="mt-1.5 max-w-md text-xs leading-relaxed text-slate-400">
+        <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">战队配置与同步中心（仅管理员可用）</h3>
+        <p className="mt-1.5 max-w-md text-xs leading-relaxed text-slate-500 dark:text-slate-400">
           登录后可新增或切换管理多个战队、批量导入成员、手动同步数据、确认同排队友、维护内部保护名单及查看管理员操作日志。
         </p>
         <Button className="mt-5" variant="primary" size="sm" onPress={onOpenLogin}>
@@ -455,8 +455,8 @@ export function AdminCenter({
       {/* 0. MULTI-CLAN PORTFOLIO DECK */}
       <Card className="bento-surface bento-gold-top rounded-2xl p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-sm font-bold text-slate-100">
-            <Layers className="h-4 w-4 text-amber-400" />
+          <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
+            <Layers className="h-4 w-4 text-amber-500 dark:text-amber-400" />
             <span>多战队管理（共 {clans.length} 个战队）</span>
           </div>
           <div className="font-mono-num flex flex-wrap items-center gap-2 text-xs">
@@ -497,8 +497,8 @@ export function AdminCenter({
                 }}
                 className={`flex flex-col justify-between gap-3 rounded-xl border p-3.5 text-left transition ${
                   isCurrent
-                    ? 'border-amber-400/50 bg-amber-400/[0.07] shadow-[0_0_0_1px_rgba(245,176,20,0.2)]'
-                    : 'border-white/[0.08] bg-[#0a0e15] hover:border-amber-400/35 hover:bg-white/[0.03] cursor-pointer'
+                    ? 'border-amber-500/50 bg-amber-500/[0.08] shadow-[0_0_0_1px_rgba(217,119,6,0.2)] dark:border-amber-400/50 dark:bg-amber-400/[0.07] dark:shadow-[0_0_0_1px_rgba(245,176,20,0.2)]'
+                    : 'border-slate-900/[0.09] bg-slate-900/[0.025] hover:border-amber-500/45 hover:bg-amber-500/[0.04] dark:border-white/[0.08] dark:bg-[#0a0e15] dark:hover:border-amber-400/35 dark:hover:bg-white/[0.03] cursor-pointer'
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
@@ -507,15 +507,15 @@ export function AdminCenter({
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
                         {c.clanTag && (
-                          <span className="font-mono-num rounded bg-amber-400/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
+                          <span className="font-mono-num rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 dark:bg-amber-400/15 dark:text-amber-300">
                             {c.clanTag}
                           </span>
                         )}
-                        <span className="truncate text-sm font-bold text-slate-100">
+                        <span className="truncate text-sm font-bold text-slate-900 dark:text-slate-100">
                           {c.clanName}
                         </span>
                       </div>
-                      <div className="font-mono-num mt-0.5 text-[11px] text-slate-400">
+                      <div className="font-mono-num mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
                         {c.clanLevel > 0 ? `Lv.${c.clanLevel} · ` : ''}
                         {c.shard.toUpperCase()} · 监控 {c.trackedMemberCount}
                         {c.clanMemberCount > 0 ? ` / ${c.clanMemberCount}` : ''} 人
@@ -537,20 +537,20 @@ export function AdminCenter({
                 </div>
 
                 <div
-                  className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] pt-2.5"
+                  className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-900/[0.08] pt-2.5 dark:border-white/[0.06]"
                   onClick={(e) => e.stopPropagation()}
                   onKeyDown={(e) => e.stopPropagation()}
                 >
                   <button
                     type="button"
                     onClick={() => handleCopyClanLink(c.slug, c.clanName)}
-                    className="font-mono-num inline-flex items-center gap-1 rounded-md bg-white/[0.04] px-2 py-1 text-[11px] text-slate-300 transition hover:bg-white/[0.08] hover:text-amber-200 cursor-pointer"
+                    className="font-mono-num inline-flex items-center gap-1 rounded-md bg-slate-900/[0.05] px-2 py-1 text-[11px] text-slate-700 transition hover:bg-slate-900/[0.09] hover:text-amber-700 dark:bg-white/[0.04] dark:text-slate-300 dark:hover:bg-white/[0.08] dark:hover:text-amber-200 cursor-pointer"
                     title="点击复制直达链接"
                   >
                     {copiedSlug === c.slug ? (
-                      <Check className="h-3 w-3 text-emerald-400" />
+                      <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
                     ) : (
-                      <Link2 className="h-3 w-3 text-amber-400/80" />
+                      <Link2 className="h-3 w-3 text-amber-600 dark:text-amber-400/80" />
                     )}
                     <span>?clan={c.slug}</span>
                   </button>
@@ -560,7 +560,7 @@ export function AdminCenter({
                       <Button
                         size="sm"
                         variant="ghost"
-                        className="h-7 px-2 text-[11px] text-slate-300"
+                        className="h-7 px-2 text-[11px] text-slate-600 dark:text-slate-300"
                         isDisabled={isBusy}
                         onPress={() => handleSetDefaultClan(c)}
                       >
@@ -573,7 +573,7 @@ export function AdminCenter({
                         size="sm"
                         variant={isConfirmingDel ? 'danger-soft' : 'ghost'}
                         className={`h-7 px-2 text-[11px] ${
-                          isConfirmingDel ? '' : 'text-slate-400 hover:text-rose-400'
+                          isConfirmingDel ? '' : 'text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400'
                         }`}
                         isDisabled={isBusy}
                         onPress={() => handleDeleteClan(c)}
@@ -593,11 +593,11 @@ export function AdminCenter({
       {/* 1. ACTIVE CLAN BINDING & BASIC SETTINGS */}
       <Card className="bento-surface rounded-2xl p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-sm font-bold text-slate-100">
-            <Link2 className="h-4 w-4 text-amber-400" />
+          <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
+            <Link2 className="h-4 w-4 text-amber-500 dark:text-amber-400" />
             <span>
               当前战队绑定与基础设置 ·{' '}
-              <span className="text-amber-300">
+              <span className="text-amber-700 dark:text-amber-300">
                 {config.clanTag ? `[${config.clanTag}] ` : ''}
                 {config.clanName}
               </span>
@@ -611,7 +611,7 @@ export function AdminCenter({
         <div className="mt-4 grid grid-cols-1 gap-5 lg:grid-cols-12">
           <div className="space-y-4 lg:col-span-7">
             <form onSubmit={handleDetectClan} className="space-y-1.5">
-              <Label className="text-xs font-semibold text-slate-200">
+              <Label className="text-xs font-semibold text-slate-700 dark:text-slate-200">
                 方式一：输入任意一位在队成员的游戏 ID 自动识别（推荐）
               </Label>
               <div className="flex flex-col gap-2 sm:flex-row">
@@ -633,7 +633,7 @@ export function AdminCenter({
             </form>
 
             <form onSubmit={handleBindClanId} className="space-y-1.5">
-              <Label className="text-xs font-semibold text-slate-200">
+              <Label className="text-xs font-semibold text-slate-700 dark:text-slate-200">
                 方式二：直接填写 PUBG Clan ID
               </Label>
               <div className="flex flex-col gap-2 sm:flex-row">
@@ -658,10 +658,10 @@ export function AdminCenter({
             {/* Editable display name, URL slug & platform shard */}
             <form
               onSubmit={handleSaveClanMeta}
-              className="grid grid-cols-1 gap-3 border-t border-white/[0.07] pt-4 sm:grid-cols-12"
+              className="grid grid-cols-1 gap-3 border-t border-slate-900/[0.08] pt-4 dark:border-white/[0.07] sm:grid-cols-12"
             >
               <div className="space-y-1 sm:col-span-4">
-                <Label className="text-xs text-slate-400">战队显示名称</Label>
+                <Label className="text-xs text-slate-500 dark:text-slate-400">战队显示名称</Label>
                 <Input
                   value={editClanName}
                   onChange={(e) => setEditClanName(e.target.value)}
@@ -670,7 +670,7 @@ export function AdminCenter({
                 />
               </div>
               <div className="space-y-1 sm:col-span-4">
-                <Label className="text-xs text-slate-400">直达链接标识 (?clan=)</Label>
+                <Label className="text-xs text-slate-500 dark:text-slate-400">直达链接标识 (?clan=)</Label>
                 <Input
                   value={editSlug}
                   onChange={(e) =>
@@ -682,7 +682,7 @@ export function AdminCenter({
                 />
               </div>
               <div className="space-y-1 sm:col-span-4">
-                <Label className="text-xs text-slate-400">游戏平台</Label>
+                <Label className="text-xs text-slate-500 dark:text-slate-400">游戏平台</Label>
                 <Select
                   aria-label="游戏平台"
                   value={editShard}
@@ -717,13 +717,13 @@ export function AdminCenter({
             </form>
           </div>
 
-          <div className="flex flex-col justify-between gap-3 rounded-xl border border-amber-400/25 bg-[#0a0e15] p-4 lg:col-span-5">
+          <div className="flex flex-col justify-between gap-3 rounded-xl border border-amber-500/30 bg-slate-900/[0.025] p-4 dark:border-amber-400/25 dark:bg-[#0a0e15] lg:col-span-5">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 <ClanShield tag={config.clanTag} size={40} />
                 <div className="min-w-0">
-                  <div className="truncate text-sm font-bold text-slate-100">{config.clanName}</div>
-                  <div className="font-mono-num truncate text-[11px] text-slate-400">
+                  <div className="truncate text-sm font-bold text-slate-900 dark:text-slate-100">{config.clanName}</div>
+                  <div className="font-mono-num truncate text-[11px] text-slate-500 dark:text-slate-400">
                     {config.clanId || '尚未绑定 Clan ID'}
                   </div>
                 </div>
@@ -733,37 +733,37 @@ export function AdminCenter({
               </Chip>
             </div>
 
-            <div className="rounded-lg border border-white/[0.06] bg-white/[0.02] px-3 py-2 text-[11.5px] text-slate-400">
+            <div className="rounded-lg border border-slate-900/[0.08] bg-white px-3 py-2 text-[11.5px] text-slate-500 dark:border-white/[0.06] dark:bg-white/[0.02] dark:text-slate-400">
               <div className="flex items-center justify-between gap-2">
-                <span className="truncate font-mono-num text-slate-300">
+                <span className="truncate font-mono-num text-slate-700 dark:text-slate-300">
                   /?clan={config.slug}
                 </span>
                 <button
                   type="button"
                   onClick={() => handleCopyClanLink(config.slug, config.clanName)}
-                  className="shrink-0 text-amber-300 hover:text-amber-200 cursor-pointer"
+                  className="shrink-0 font-medium text-amber-700 hover:text-amber-800 dark:text-amber-300 dark:hover:text-amber-200 cursor-pointer"
                 >
                   复制分享链接
                 </button>
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-2 border-t border-white/[0.07] pt-3">
+            <div className="grid grid-cols-3 gap-2 border-t border-slate-900/[0.08] pt-3 dark:border-white/[0.07]">
               <div>
-                <div className="text-[11px] text-slate-400">战队等级</div>
-                <div className="font-mono-num text-sm font-bold text-slate-100">
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">战队等级</div>
+                <div className="font-mono-num text-sm font-bold text-slate-900 dark:text-slate-100">
                   Lv.{config.clanLevel}
                 </div>
               </div>
               <div>
-                <div className="text-[11px] text-slate-400">官方总人数</div>
-                <div className="font-mono-num text-sm font-bold text-slate-100">
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">官方总人数</div>
+                <div className="font-mono-num text-sm font-bold text-slate-900 dark:text-slate-100">
                   {config.clanMemberCount} 人
                 </div>
               </div>
               <div>
-                <div className="text-[11px] text-slate-400">已录入监控</div>
-                <div className="font-mono-num text-sm font-bold text-amber-300">
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">已录入监控</div>
+                <div className="font-mono-num text-sm font-bold text-amber-600 dark:text-amber-300">
                   {memberCount} 人
                 </div>
               </div>
@@ -776,11 +776,11 @@ export function AdminCenter({
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         <Card className="bento-surface rounded-2xl p-5 lg:col-span-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-sm font-bold text-slate-100">
-              <RefreshCw className="h-4 w-4 text-amber-400" />
+            <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
+              <RefreshCw className="h-4 w-4 text-amber-500 dark:text-amber-400" />
               <span>数据同步（{config.clanName}）</span>
             </div>
-            <span className="text-xs text-slate-400">每 5 分钟自动轮询全站战队</span>
+            <span className="text-xs text-slate-500 dark:text-slate-400">每 5 分钟自动轮询全站战队</span>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -816,8 +816,8 @@ export function AdminCenter({
           </div>
 
           {(syncing || syncStatusMsg) && (
-            <div className="space-y-1.5 rounded-xl border border-white/[0.07] bg-white/[0.025] p-3">
-              <div className="text-xs text-slate-200">{syncStatusMsg}</div>
+            <div className="space-y-1.5 rounded-xl border border-slate-900/[0.08] bg-slate-900/[0.025] p-3 dark:border-white/[0.07] dark:bg-white/[0.025]">
+              <div className="text-xs text-slate-700 dark:text-slate-200">{syncStatusMsg}</div>
               <ProgressBar aria-label="同步进度" value={syncProgress}>
                 <ProgressBar.Track>
                   <ProgressBar.Fill />
@@ -827,7 +827,7 @@ export function AdminCenter({
           )}
 
           <div>
-            <div className="mb-2 text-xs font-semibold text-slate-300">近期同步日志</div>
+            <div className="mb-2 text-xs font-semibold text-slate-700 dark:text-slate-300">近期同步日志</div>
             {syncRuns.length === 0 ? (
               <div className="text-xs text-slate-500">暂无同步记录。</div>
             ) : (
@@ -835,7 +835,7 @@ export function AdminCenter({
                 {syncRuns.slice(0, 6).map((r) => (
                   <div
                     key={r.id}
-                    className="font-mono-num flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white/[0.025] px-3 py-2 text-[11.5px] text-slate-300"
+                    className="font-mono-num flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-900/[0.035] px-3 py-2 text-[11.5px] text-slate-700 dark:bg-white/[0.025] dark:text-slate-300"
                   >
                     <span className="truncate">
                       [{r.managedClanId === null ? '全站' : '本队'}/{r.triggerType}] 成员{' '}
@@ -851,11 +851,11 @@ export function AdminCenter({
 
         <Card className="bento-surface rounded-2xl p-5 lg:col-span-6 space-y-4">
           <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2 text-sm font-bold text-slate-100">
-              <UserPlus className="h-4 w-4 text-amber-400" />
+            <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
+              <UserPlus className="h-4 w-4 text-amber-500 dark:text-amber-400" />
               <span>批量导入成员至「{config.clanName}」</span>
             </div>
-            <span className="text-xs text-slate-400">单次最多 30 人</span>
+            <span className="text-xs text-slate-500 dark:text-slate-400">单次最多 30 人</span>
           </div>
 
           <div className="space-y-2">
@@ -868,7 +868,7 @@ export function AdminCenter({
               fullWidth
             />
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[11.5px] text-slate-400">
+              <span className="text-[11.5px] text-slate-500 dark:text-slate-400">
                 导入后成员即使改名也会持续追踪历史活跃
               </span>
               <Button
@@ -881,16 +881,16 @@ export function AdminCenter({
               </Button>
             </div>
             {importSummary && (
-              <div className="rounded-lg border border-amber-400/25 bg-amber-400/10 px-3 py-2 text-xs text-amber-200">
+              <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:border-amber-400/25 dark:bg-amber-400/10 dark:text-amber-200">
                 {importSummary}
               </div>
             )}
           </div>
 
           {/* Auto-discovered teammates from squad matches (strictly scoped to current clan) */}
-          <div className="border-t border-white/[0.07] pt-4">
+          <div className="border-t border-slate-900/[0.08] pt-4 dark:border-white/[0.07]">
             <div className="mb-2.5 flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-slate-200">
+              <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
                 本战队车队对局发现的未录入队友 ({discovered.length})
               </span>
               {discovered.length > 0 && (
@@ -916,10 +916,10 @@ export function AdminCenter({
                 {discovered.slice(0, 8).map((item) => (
                   <div
                     key={item.accountId}
-                    className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.06] bg-white/[0.025] px-3 py-2"
+                    className="flex items-center justify-between gap-2 rounded-xl border border-slate-900/[0.08] bg-slate-900/[0.025] px-3 py-2 dark:border-white/[0.06] dark:bg-white/[0.025]"
                   >
                     <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-100">
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100">
                         <span className="truncate">{item.lastName}</span>
                         {item.inBoundClan && (
                           <Chip size="sm" variant="soft" color="warning" className="h-4 text-[10px]">
@@ -927,7 +927,7 @@ export function AdminCenter({
                           </Chip>
                         )}
                       </div>
-                      <div className="text-[11px] text-slate-400">
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
                         共开黑 {item.matchesWithClan} 局 · 搭档 {item.sampleClanMates.join(', ')}
                       </div>
                     </div>
@@ -964,13 +964,13 @@ export function AdminCenter({
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         <Card className="bento-surface rounded-2xl p-5 lg:col-span-7">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-bold text-slate-100">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
               活跃分级阈值与贡献分权重（仅对「{config.clanName}」生效）
             </h3>
           </div>
           <form onSubmit={handleSaveConfig} className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             <div className="space-y-1">
-              <Label className="text-xs text-slate-400">活跃上限（天）</Label>
+              <Label className="text-xs text-slate-500 dark:text-slate-400">活跃上限（天）</Label>
               <Input
                 type="text"
                 inputMode="numeric"
@@ -981,7 +981,7 @@ export function AdminCenter({
               />
             </div>
             <div className="space-y-1">
-              <Label className="text-xs text-slate-400">预警上限（天）</Label>
+              <Label className="text-xs text-slate-500 dark:text-slate-400">预警上限（天）</Label>
               <Input
                 type="text"
                 inputMode="numeric"
@@ -992,7 +992,7 @@ export function AdminCenter({
               />
             </div>
             <div className="space-y-1">
-              <Label className="text-xs text-slate-400">严重失活阈值（天）</Label>
+              <Label className="text-xs text-slate-500 dark:text-slate-400">严重失活阈值（天）</Label>
               <Input
                 type="text"
                 inputMode="numeric"
@@ -1003,7 +1003,7 @@ export function AdminCenter({
               />
             </div>
             <div className="space-y-1">
-              <Label className="text-xs text-slate-400">单局基础分</Label>
+              <Label className="text-xs text-slate-500 dark:text-slate-400">单局基础分</Label>
               <Input
                 type="text"
                 inputMode="decimal"
@@ -1014,7 +1014,7 @@ export function AdminCenter({
               />
             </div>
             <div className="space-y-1">
-              <Label className="text-xs text-slate-400">每小时生存分</Label>
+              <Label className="text-xs text-slate-500 dark:text-slate-400">每小时生存分</Label>
               <Input
                 type="text"
                 inputMode="decimal"
@@ -1025,7 +1025,7 @@ export function AdminCenter({
               />
             </div>
             <div className="space-y-1">
-              <Label className="text-xs text-slate-400">同排开黑加成</Label>
+              <Label className="text-xs text-slate-500 dark:text-slate-400">同排开黑加成</Label>
               <Input
                 type="text"
                 inputMode="decimal"
@@ -1045,14 +1045,14 @@ export function AdminCenter({
 
         <Card className="bento-surface rounded-2xl p-5 lg:col-span-5">
           <div className="mb-3 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 text-sm font-bold text-slate-100">
-              <Shield className="h-4 w-4 text-amber-400" />
+            <div className="flex items-center gap-1.5 text-sm font-bold text-slate-900 dark:text-slate-100">
+              <Shield className="h-4 w-4 text-amber-500 dark:text-amber-400" />
               <span>内部免清保护备忘</span>
             </div>
-            <span className="text-[11px] text-slate-400">仅管理员可见</span>
+            <span className="text-[11px] text-slate-500 dark:text-slate-400">仅管理员可见</span>
           </div>
           {protectedMembers.length === 0 ? (
-            <p className="text-xs leading-relaxed text-slate-400">
+            <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
               本战队暂无内部保护成员。点击任意成员打开详情抽屉，在底部私密区开启即可（前台不会展示任何标记）。
             </p>
           ) : (
@@ -1062,20 +1062,20 @@ export function AdminCenter({
                   key={pm.accountId}
                   type="button"
                   onClick={() => onSelectMember(pm.accountId)}
-                  className="flex w-full items-center justify-between gap-2 rounded-xl border border-white/[0.06] bg-white/[0.025] px-3 py-2 text-left transition hover:border-amber-400/35 cursor-pointer"
+                  className="flex w-full items-center justify-between gap-2 rounded-xl border border-slate-900/[0.08] bg-slate-900/[0.025] px-3 py-2 text-left transition hover:border-amber-500/45 dark:border-white/[0.06] dark:bg-white/[0.025] dark:hover:border-amber-400/35 cursor-pointer"
                 >
                   <div className="min-w-0">
-                    <div className="truncate text-xs font-semibold text-slate-100">
+                    <div className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
                       {pm.currentName}{' '}
                       {pm.nickname && (
-                        <span className="font-normal text-slate-400">({pm.nickname})</span>
+                        <span className="font-normal text-slate-500 dark:text-slate-400">({pm.nickname})</span>
                       )}
                     </div>
-                    <div className="truncate text-[11px] text-slate-400">
+                    <div className="truncate text-[11px] text-slate-500 dark:text-slate-400">
                       {pm.exemptReason || '已内部报备'}
                     </div>
                   </div>
-                  <span className="font-mono-num shrink-0 text-[11px] text-slate-400">
+                  <span className="font-mono-num shrink-0 text-[11px] text-slate-500 dark:text-slate-400">
                     {pm.exemptUntil ? `至 ${pm.exemptUntil}` : '长期'}
                   </span>
                 </button>
@@ -1084,7 +1084,6 @@ export function AdminCenter({
           )}
         </Card>
       </div>
-
       {/* 4. ADMIN OPERATION AUDIT LOGS (READ-ONLY) */}
       <AdminAuditLogPanel
         config={config}

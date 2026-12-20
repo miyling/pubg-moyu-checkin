@@ -21,7 +21,7 @@ export function ClanShield({ size = 44 }: ClanShieldProps) {
       height={size}
       viewBox="0 0 48 48"
       fill="none"
-      className="shrink-0 drop-shadow-[0_6px_16px_rgba(245,176,20,0.26)]"
+      className="shrink-0 drop-shadow-[0_4px_12px_rgba(217,119,6,0.22)] dark:drop-shadow-[0_6px_16px_rgba(245,176,20,0.26)]"
       aria-hidden="true"
     >
       <defs>

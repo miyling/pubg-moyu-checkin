@@ -14,35 +14,35 @@ export const STATUS_META: Record<
     label: '活跃',
     chipColor: 'success',
     hex: '#34d399',
-    textClass: 'text-emerald-400',
-    barClass: 'bg-emerald-400',
+    textClass: 'text-emerald-600 dark:text-emerald-400',
+    barClass: 'bg-emerald-500 dark:bg-emerald-400',
   },
   warning: {
     label: '预警',
     chipColor: 'warning',
     hex: '#fbbf24',
-    textClass: 'text-amber-400',
-    barClass: 'bg-amber-400',
+    textClass: 'text-amber-600 dark:text-amber-400',
+    barClass: 'bg-amber-500 dark:bg-amber-400',
   },
   inactive: {
     label: '失活',
     chipColor: 'warning',
     hex: '#fb923c',
-    textClass: 'text-orange-400',
-    barClass: 'bg-orange-400',
+    textClass: 'text-orange-600 dark:text-orange-400',
+    barClass: 'bg-orange-500 dark:bg-orange-400',
   },
   critical: {
     label: '严重失活',
     chipColor: 'danger',
     hex: '#f87171',
-    textClass: 'text-rose-400',
+    textClass: 'text-rose-600 dark:text-rose-400',
     barClass: 'bg-rose-500',
   },
   unknown: {
     label: '无近14天记录',
     chipColor: 'default',
     hex: '#94a3b8',
-    textClass: 'text-slate-400',
+    textClass: 'text-slate-500 dark:text-slate-400',
     barClass: 'bg-slate-400',
   },
 };
@@ -87,24 +87,24 @@ export function getInitials(name: string): string {
 export function getMapBadgeClass(mapLabel: string): string {
   switch (mapLabel) {
     case '艾伦格':
-      return 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/25';
+      return 'bg-emerald-500/12 text-emerald-700 border border-emerald-500/25 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/25';
     case '米拉玛':
-      return 'bg-amber-500/15 text-amber-300 border border-amber-500/25';
+      return 'bg-amber-500/12 text-amber-700 border border-amber-500/25 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/25';
     case '泰戈':
-      return 'bg-sky-500/15 text-sky-300 border border-sky-500/25';
+      return 'bg-sky-500/12 text-sky-700 border border-sky-500/25 dark:bg-sky-500/15 dark:text-sky-300 dark:border-sky-500/25';
     case '荣都':
-      return 'bg-teal-500/15 text-teal-300 border border-teal-500/25';
+      return 'bg-teal-500/12 text-teal-700 border border-teal-500/25 dark:bg-teal-500/15 dark:text-teal-300 dark:border-teal-500/25';
     case '维寒迪':
-      return 'bg-blue-400/15 text-blue-200 border border-blue-400/25';
+      return 'bg-blue-500/12 text-blue-700 border border-blue-500/25 dark:bg-blue-400/15 dark:text-blue-200 dark:border-blue-400/25';
     case '帝斯顿':
-      return 'bg-violet-500/15 text-violet-300 border border-violet-500/25';
+      return 'bg-violet-500/12 text-violet-700 border border-violet-500/25 dark:bg-violet-500/15 dark:text-violet-300 dark:border-violet-500/25';
     case '萨诺':
     case '天堂度假村':
-      return 'bg-lime-500/15 text-lime-300 border border-lime-500/25';
+      return 'bg-lime-500/12 text-lime-700 border border-lime-600/25 dark:bg-lime-500/15 dark:text-lime-300 dark:border-lime-500/25';
     case '豪宅':
-      return 'bg-orange-500/15 text-orange-300 border border-orange-500/25';
+      return 'bg-orange-500/12 text-orange-700 border border-orange-500/25 dark:bg-orange-500/15 dark:text-orange-300 dark:border-orange-500/25';
     default:
-      return 'bg-slate-500/15 text-slate-300 border border-slate-500/25';
+      return 'bg-slate-500/12 text-slate-700 border border-slate-500/25 dark:bg-slate-500/15 dark:text-slate-300 dark:border-slate-500/25';
   }
 }
 

@@ -82,30 +82,30 @@ export function PurgeExportModal({
       variant="blur"
     >
       <Modal.Container size="lg">
-        <Modal.Dialog className="sm:max-w-[580px] border border-white/12 bg-[#131924]">
+        <Modal.Dialog className="sm:max-w-[580px] border border-slate-900/10 bg-overlay shadow-2xl dark:border-white/12">
           <Modal.CloseTrigger />
 
           <Modal.Header className="pb-3">
             <div className="flex items-start gap-3 pr-8">
-              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-rose-400/25 bg-rose-500/12 text-rose-300">
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-rose-500/25 bg-rose-500/10 text-rose-600 dark:border-rose-400/25 dark:bg-rose-500/12 dark:text-rose-300">
                 <UserMinus className="h-4 w-4" />
               </span>
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <Modal.Heading className="text-base font-bold text-slate-50">
+                  <Modal.Heading className="text-base font-bold text-slate-900 dark:text-slate-50">
                     导出清人名单
                   </Modal.Heading>
                   <span
                     className={`font-mono-num inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
                       result.count > 0
-                        ? 'border-rose-400/30 bg-rose-500/15 text-rose-200'
-                        : 'border-emerald-400/30 bg-emerald-500/12 text-emerald-300'
+                        ? 'border-rose-500/30 bg-rose-500/10 text-rose-700 dark:border-rose-400/30 dark:bg-rose-500/15 dark:text-rose-200'
+                        : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:border-emerald-400/30 dark:bg-emerald-500/12 dark:text-emerald-300'
                     }`}
                   >
                     命中 {result.count} 人
                   </span>
                 </div>
-                <p className="mt-0.5 truncate text-xs text-slate-400">
+                <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
                   {clanName} · 仅管理员可见并导出
                 </p>
               </div>
@@ -114,11 +114,11 @@ export function PurgeExportModal({
 
           <Modal.Body className="space-y-3">
             {/* Filter Conditions Card */}
-            <div className="rounded-xl border border-white/[0.08] bg-white/[0.025] p-3 space-y-3">
+            <div className="rounded-xl border border-slate-900/[0.08] bg-slate-900/[0.025] p-3 space-y-3 dark:border-white/[0.08] dark:bg-white/[0.025]">
               {/* Row 1: Threshold Input + Quick Presets */}
               <div className="flex flex-wrap items-center justify-between gap-2.5">
-                <div className="flex items-center gap-2 text-xs text-slate-200">
-                  <span className="font-medium text-slate-300">连续未活跃 ≥</span>
+                <div className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-200">
+                  <span className="font-medium text-slate-700 dark:text-slate-300">连续未活跃 ≥</span>
                   <Input
                     aria-label="连续未活跃天数"
                     type="text"
@@ -127,7 +127,7 @@ export function PurgeExportModal({
                     onChange={(e) => setDays(e.target.value.replace(/[^\d]/g, ''))}
                     className="font-mono-num h-8 w-16 text-center text-sm font-bold"
                   />
-                  <span className="text-slate-300">天</span>
+                  <span className="text-slate-700 dark:text-slate-300">天</span>
                 </div>
 
                 <div className="flex items-center gap-1">
@@ -140,8 +140,8 @@ export function PurgeExportModal({
                         onClick={() => setDays(String(preset))}
                         className={`font-mono-num cursor-pointer rounded-md border px-2 py-1 text-[11px] font-medium transition-colors ${
                           active
-                            ? 'border-amber-400/45 bg-amber-400/15 text-amber-200'
-                            : 'border-white/[0.08] bg-white/[0.03] text-slate-400 hover:border-white/15 hover:text-slate-200'
+                            ? 'border-amber-500/50 bg-amber-500/14 text-amber-800 dark:border-amber-400/45 dark:bg-amber-400/15 dark:text-amber-200'
+                            : 'border-slate-900/10 bg-white text-slate-600 hover:border-slate-900/20 hover:text-slate-900 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-slate-400 dark:hover:border-white/15 dark:hover:text-slate-200'
                         }`}
                       >
                         {preset}天
@@ -152,9 +152,9 @@ export function PurgeExportModal({
               </div>
 
               {/* Row 2: Extra Inclusion Checkboxes */}
-              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-white/[0.07] pt-2.5">
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-slate-900/[0.08] pt-2.5 dark:border-white/[0.07]">
                 <Checkbox isSelected={includeLeft} onChange={setIncludeLeft}>
-                  <Checkbox.Content className="gap-2 text-xs text-slate-200">
+                  <Checkbox.Content className="gap-2 text-xs text-slate-700 dark:text-slate-200">
                     <Checkbox.Control>
                       <Checkbox.Indicator />
                     </Checkbox.Control>
@@ -163,7 +163,7 @@ export function PurgeExportModal({
                 </Checkbox>
 
                 <Checkbox isSelected={includeUnknown} onChange={setIncludeUnknown}>
-                  <Checkbox.Content className="gap-2 text-xs text-slate-200">
+                  <Checkbox.Content className="gap-2 text-xs text-slate-700 dark:text-slate-200">
                     <Checkbox.Control>
                       <Checkbox.Indicator />
                     </Checkbox.Control>
@@ -177,19 +177,19 @@ export function PurgeExportModal({
             <div
               className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-xs transition-colors ${
                 excludeProtected
-                  ? 'border-amber-400/28 bg-amber-400/[0.06]'
-                  : 'border-dashed border-slate-500/35 bg-white/[0.02]'
+                  ? 'border-amber-500/35 bg-amber-500/[0.08] dark:border-amber-400/28 dark:bg-amber-400/[0.06]'
+                  : 'border-dashed border-slate-400/50 bg-slate-900/[0.02] dark:border-slate-500/35 dark:bg-white/[0.02]'
               }`}
             >
               <Checkbox isSelected={excludeProtected} onChange={setExcludeProtected}>
-                <Checkbox.Content className="gap-2 text-xs text-slate-100">
+                <Checkbox.Content className="gap-2 text-xs text-slate-900 dark:text-slate-100">
                   <Checkbox.Control>
                     <Checkbox.Indicator />
                   </Checkbox.Control>
                   <span className="inline-flex flex-wrap items-center gap-1.5">
-                    <Shield className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                    <Shield className="h-3.5 w-3.5 shrink-0 text-amber-500 dark:text-amber-400" />
                     <span className="font-medium">自动跳过内部保护成员</span>
-                    <span className="rounded border border-white/10 bg-white/[0.05] px-1.5 py-0.5 text-[10px] font-normal text-slate-300">
+                    <span className="rounded border border-slate-900/10 bg-slate-900/[0.05] px-1.5 py-0.5 text-[10px] font-normal text-slate-600 dark:border-white/10 dark:bg-white/[0.05] dark:text-slate-300">
                       静默生效
                     </span>
                   </span>
@@ -198,7 +198,7 @@ export function PurgeExportModal({
 
               <span
                 className={`font-mono-num text-[11px] font-medium ${
-                  result.skippedProtected > 0 ? 'text-amber-300' : 'text-slate-400'
+                  result.skippedProtected > 0 ? 'text-amber-700 dark:text-amber-300' : 'text-slate-500 dark:text-slate-400'
                 }`}
               >
                 {result.skippedProtected > 0
@@ -210,7 +210,7 @@ export function PurgeExportModal({
             {/* Format Switcher + Output Filename Meta */}
             <div className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="inline-flex items-center gap-1 rounded-xl border border-white/[0.08] bg-black/30 p-1">
+                <div className="inline-flex items-center gap-1 rounded-xl border border-slate-900/[0.08] bg-slate-900/[0.05] p-1 dark:border-white/[0.08] dark:bg-black/30">
                   {(
                     [
                       ['text', '群公告纯文本'],
@@ -225,7 +225,7 @@ export function PurgeExportModal({
                       className={`cursor-pointer rounded-lg px-2.5 py-1 text-xs font-medium transition-colors ${
                         format === k
                           ? 'bg-amber-400 text-slate-950 shadow-sm'
-                          : 'text-slate-300 hover:bg-white/[0.06] hover:text-slate-100'
+                          : 'text-slate-600 hover:bg-slate-900/[0.06] hover:text-slate-950 dark:text-slate-300 dark:hover:bg-white/[0.06] dark:hover:text-slate-100'
                       }`}
                     >
                       {label}
@@ -233,8 +233,8 @@ export function PurgeExportModal({
                   ))}
                 </div>
 
-                <span className="font-mono-num inline-flex items-center gap-1 text-[11px] text-slate-400">
-                  <FileText className="h-3 w-3 text-slate-500" />
+                <span className="font-mono-num inline-flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400">
+                  <FileText className="h-3 w-3 text-slate-400 dark:text-slate-500" />
                   {filename}
                 </span>
               </div>
@@ -244,14 +244,14 @@ export function PurgeExportModal({
                 value={result.text}
                 readOnly
                 rows={10}
-                className="font-mono-num w-full resize-none rounded-xl border-white/[0.08] bg-[#0b0f17] text-xs leading-relaxed text-slate-200"
+                className="font-mono-num w-full resize-none rounded-xl border-slate-900/10 bg-slate-50 text-xs leading-relaxed text-slate-800 dark:border-white/[0.08] dark:bg-[#0b0f17] dark:text-slate-200"
                 fullWidth
               />
             </div>
           </Modal.Body>
 
-          <Modal.Footer className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.07] pt-3">
-            <span className="font-mono-num text-xs text-slate-400">
+          <Modal.Footer className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-900/[0.08] pt-3 dark:border-white/[0.07]">
+            <span className="font-mono-num text-xs text-slate-500 dark:text-slate-400">
               {result.count > 0
                 ? `共 ${result.count} 名待排查成员`
                 : '当前条件下无待清理成员'}

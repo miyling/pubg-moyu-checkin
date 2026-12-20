@@ -42,17 +42,17 @@ export function LoginModal({ isOpen, onClose, onSuccess }: LoginModalProps) {
       variant="blur"
     >
       <Modal.Container size="sm">
-        <Modal.Dialog className="border border-white/12 bg-[#131924]">
+        <Modal.Dialog className="border border-slate-900/10 bg-overlay shadow-2xl dark:border-white/12">
           <Modal.CloseTrigger />
             <Modal.Header>
-              <Modal.Heading className="flex items-center gap-2 text-base font-bold text-slate-50">
-                <Lock className="h-4 w-4 text-amber-400" />
+              <Modal.Heading className="flex items-center gap-2 text-base font-bold text-slate-900 dark:text-slate-50">
+                <Lock className="h-4 w-4 text-amber-500 dark:text-amber-400" />
                 管理员登录
               </Modal.Heading>
             </Modal.Header>
             <form onSubmit={handleSubmit}>
               <Modal.Body className="space-y-3">
-                <p className="text-xs leading-relaxed text-slate-400">
+                <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
                   公开面板默认只读，管理员登录后可配置战队、导入成员及管理数据同步。
                 </p>
                 <Input
@@ -63,7 +63,7 @@ export function LoginModal({ isOpen, onClose, onSuccess }: LoginModalProps) {
                   autoFocus
                   fullWidth
                 />
-                {error && <div className="text-xs text-rose-400">{error}</div>}
+                {error && <div className="text-xs text-rose-600 dark:text-rose-400">{error}</div>}
               </Modal.Body>
               <Modal.Footer className="gap-2">
                 <Button type="button" variant="secondary" size="sm" onPress={onClose}>

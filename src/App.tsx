@@ -202,11 +202,11 @@ export default function App() {
   if (loadError && !data) {
     return (
       <div className="app-canvas flex min-h-screen flex-col items-center justify-center gap-3 px-4 text-center">
-        <p className="text-sm font-semibold text-rose-400">{loadError}</p>
+        <p className="text-sm font-semibold text-rose-600 dark:text-rose-400">{loadError}</p>
         <button
           type="button"
           onClick={() => loadDashboard(false)}
-          className="rounded-lg bg-amber-400 px-4 py-2 text-xs font-bold text-slate-950"
+          className="cursor-pointer rounded-lg bg-amber-400 px-4 py-2 text-xs font-bold text-slate-950 transition hover:bg-amber-500"
         >
           重新加载
         </button>
@@ -252,7 +252,7 @@ export default function App() {
               selectedKey={activeTab}
               onSelectionChange={(k) => setActiveTab(String(k) as MainTab)}
             >
-              <Tabs.ListContainer className="w-fit max-w-full border border-white/[0.08] bg-[#11161f]/90">
+              <Tabs.ListContainer className="w-fit max-w-full border border-slate-900/[0.08] bg-slate-900/[0.05] dark:border-white/[0.08] dark:bg-[#11161f]/90">
                 <Tabs.List className="w-fit min-w-max bg-transparent p-1">
                   <Tabs.Tab id="roster" className="gap-1.5 whitespace-nowrap px-4 py-2 text-xs sm:text-sm">
                     <Users className="h-4 w-4 shrink-0" />
@@ -351,8 +351,8 @@ export default function App() {
               </Tabs.Panel>
             </Tabs>
 
-            <footer className="border-t border-white/[0.06] pt-4 text-center text-xs text-slate-500">
-              由 <span className="font-semibold text-amber-400/90">Cloudflare 大善人</span> 强力驱动
+            <footer className="border-t border-slate-900/[0.08] pt-4 text-center text-xs text-slate-500 dark:border-white/[0.06]">
+              由 <span className="font-semibold text-amber-600 dark:text-amber-400/90">Cloudflare 大善人</span> 强力驱动
             </footer>
           </div>
 
