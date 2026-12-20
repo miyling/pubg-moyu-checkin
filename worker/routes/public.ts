@@ -104,7 +104,6 @@ publicRoutes.get('/dashboard', async (c) => {
     clans,
     apiState,
     pendingRow,
-    lastRunRow,
     memberRowsRes,
     mm14Res,
     mm30CountRes,
@@ -117,18 +116,10 @@ publicRoutes.get('/dashboard', async (c) => {
       .prepare(
         `SELECT COUNT(*) as cnt FROM matches
          WHERE status = 'pending' AND retry_count < 3
-           AND (source_clan_id = ? OR source_clan_id IS NULL)`
+           AND source_clan_id = ?`
       )
       .bind(clan.id)
       .first<{ cnt: number }>(),
-    db
-      .prepare(
-        `SELECT finished_at FROM sync_runs
-         WHERE managed_clan_id = ? OR managed_clan_id IS NULL
-         ORDER BY id DESC LIMIT 1`
-      )
-      .bind(clan.id)
-      .first<{ finished_at: string }>(),
     db
       .prepare('SELECT * FROM members WHERE managed_clan_id = ? ORDER BY current_name ASC')
       .bind(clan.id)
@@ -202,7 +193,7 @@ publicRoutes.get('/dashboard', async (c) => {
     rateLimitRemaining: apiState.rate_limit_remaining ?? null,
     rateLimitReset: apiState.rate_limit_reset ?? null,
     pendingMatchesCount: pendingRow?.cnt ?? 0,
-    lastSyncAt: lastRunRow?.finished_at ?? null,
+    lastSyncAt: clan.last_synced_at ?? null,
     apiConfigured: Boolean(c.env.PUBG_API_KEY),
   };
 

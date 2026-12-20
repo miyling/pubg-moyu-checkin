@@ -1,12 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type {
   AdminAuditLogListResponse,
   DashboardPayload,
   MatchRosterDTO,
   MemberDetailDTO,
+  SyncRunDTO,
 } from '../shared/types';
 import { createSqliteD1 } from '../server/d1-sqlite';
 import type { WorkerEnv } from '../worker/env';
@@ -36,7 +37,7 @@ import {
   parseNormalModeStats,
   parseRankedModeStats,
 } from '../worker/lib/seasons';
-import { ingestParsedMatch, type TrackedMemberMatchRef } from '../worker/lib/sync';
+import { ingestParsedMatch, runSyncStep, type TrackedMemberMatchRef } from '../worker/lib/sync';
 
 describe('scoring & activity classification', () => {
   const thresholds = {
@@ -1474,6 +1475,322 @@ describe('admin audit logs: recording, diffing, filtering, privacy & export', ()
         'clan.create',
       ]);
     } finally {
+      close();
+    }
+  });
+});
+
+describe('multi-clan sync timestamp, run isolation & force refresh strategy', () => {
+  const migrationsDir = path.resolve(process.cwd(), 'migrations');
+
+  it('backfills legacy pre-multi-clan sync_runs strictly to initial clan without leaking into newer clans', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(process.cwd(), '.tmp-sync-mig-'));
+    const dbPath = path.join(tmpDir, 'upgrade.sqlite');
+    try {
+      // Simulate a DB upgraded through 0005 with legacy NULL-scoped sync_runs from Clan #1
+      const raw = new DatabaseSync(dbPath);
+      raw.exec(`
+        CREATE TABLE IF NOT EXISTS _app_migrations (
+          name TEXT PRIMARY KEY,
+          applied_at TEXT NOT NULL
+        );
+      `);
+      const preFiles = fs
+        .readdirSync(migrationsDir)
+        .filter((f) => f.endsWith('.sql') && f < '0006_')
+        .sort();
+      for (const f of preFiles) {
+        raw.exec(fs.readFileSync(path.join(migrationsDir, f), 'utf8'));
+        raw
+          .prepare('INSERT INTO _app_migrations (name, applied_at) VALUES (?, ?)')
+          .run(f, '2026-12-20T12:00:00.000Z');
+      }
+
+      raw
+        .prepare("UPDATE clans SET slug = 'team-1', clan_name = 'Alpha Squad', created_at = '2026-12-20T13:02:19.000Z' WHERE id = 1")
+        .run();
+      raw
+        .prepare(
+          `INSERT INTO sync_runs
+            (managed_clan_id, trigger_type, players_synced, matches_queued, matches_fetched, events_created, status, message, started_at, finished_at)
+           VALUES (NULL, 'manual', 10, 5, 5, 1, 'ok', '旧单队同步', '2026-12-20T12:54:00.000Z', '2026-12-20T12:54:50.000Z')`
+        )
+        .run();
+      raw
+        .prepare(
+          `INSERT INTO clans (id, slug, clan_id, clan_name, clan_tag, shard, is_default, created_at, updated_at)
+           VALUES (2, 'team-2', 'clan.two', 'Beta Squad', 'BT', 'steam', 0, '2026-12-20T18:08:06.000Z', '2026-12-20T18:08:06.000Z')`
+        )
+        .run();
+      // Seed member inserted at clan creation (same timestamp as clans.created_at)
+      raw
+        .prepare(
+          `INSERT INTO members
+            (managed_clan_id, account_id, current_name, first_seen_at, last_synced_at, created_at, updated_at)
+           VALUES (2, 'account.seed2', 'SeedPlayer', '2026-12-20T18:08:06.000Z', '2026-12-20T18:08:06.000Z', '2026-12-20T18:08:06.000Z', '2026-12-20T18:08:06.000Z')`
+        )
+        .run();
+      raw.close();
+
+      // Now open via createSqliteD1 which applies 0006_clan_sync_isolation.sql
+      const { db, close } = createSqliteD1(dbPath, migrationsDir);
+      try {
+        const env: WorkerEnv = {
+          DB: db,
+          ADMIN_PASSWORD: 'pw',
+          SESSION_SECRET: '0123456789abcdef0123456789abcdef',
+          DEFAULT_SHARD: 'steam',
+        };
+        const token = await createSessionToken(env);
+        const cookie = `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`;
+
+        const dash1 = (await (
+          await app.fetch(new Request('http://localhost/api/dashboard?clan=team-1'), env)
+        ).json()) as DashboardPayload;
+        const dash2 = (await (
+          await app.fetch(new Request('http://localhost/api/dashboard?clan=team-2'), env)
+        ).json()) as DashboardPayload;
+
+        expect(dash1.config.lastSyncAt).toBe('2026-12-20T12:54:50.000Z');
+        expect(dash2.config.lastSyncAt).toBeNull();
+
+        const runs1 = (await (
+          await app.fetch(
+            new Request('http://localhost/api/admin/sync/runs?clan=team-1', {
+              headers: { Cookie: cookie },
+            }),
+            env
+          )
+        ).json()) as { runs: SyncRunDTO[] };
+        const runs2 = (await (
+          await app.fetch(
+            new Request('http://localhost/api/admin/sync/runs?clan=team-2', {
+              headers: { Cookie: cookie },
+            }),
+            env
+          )
+        ).json()) as { runs: SyncRunDTO[] };
+
+        expect(runs1.runs).toHaveLength(1);
+        expect(runs1.runs[0].managedClanId).toBe(1);
+        expect(runs1.runs[0].touchedClanIds).toEqual([1]);
+        expect(runs2.runs).toHaveLength(0);
+      } finally {
+        close();
+      }
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('isolates lastSyncAt, sync_runs, pending match counts, matchesQueued, and forceBefore multi-step refresh', async () => {
+    const { db, close } = createSqliteD1(':memory:', migrationsDir);
+    const originalFetch = globalThis.fetch;
+    try {
+      const env: WorkerEnv = {
+        DB: db,
+        PUBG_API_KEY: 'test-pubg-key',
+        ADMIN_PASSWORD: 'pw',
+        SESSION_SECRET: '0123456789abcdef0123456789abcdef',
+        DEFAULT_SHARD: 'steam',
+      };
+      const token = await createSessionToken(env);
+      const cookie = `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`;
+
+      const nowMs = Date.now();
+      const staleIso = new Date(nowMs - 30 * 60 * 1000).toISOString();
+      const freshIso = new Date(nowMs - 60 * 1000).toISOString();
+
+      await db
+        .prepare("UPDATE clans SET slug = 'alpha', clan_name = 'Alpha' WHERE id = 1")
+        .run();
+      await db
+        .prepare(
+          `INSERT INTO clans (id, slug, clan_id, clan_name, clan_tag, shard, is_default, created_at, updated_at)
+           VALUES (2, 'beta', '', 'Beta', 'BT', 'steam', 0, ?, ?)`
+        )
+        .bind(freshIso, freshIso)
+        .run();
+
+      // Seed 12 stale members in Clan #1 and 1 fresh member in Clan #2
+      const seedStmts: D1PreparedStatement[] = [];
+      for (let i = 1; i <= 12; i++) {
+        const id = `account.a${String(i).padStart(2, '0')}`;
+        const ts = new Date(nowMs - (40 - i) * 60 * 1000).toISOString();
+        seedStmts.push(
+          db
+            .prepare(
+              `INSERT INTO members
+                (managed_clan_id, account_id, current_name, first_seen_at, last_synced_at, created_at, updated_at)
+               VALUES (1, ?, ?, ?, ?, ?, ?)`
+            )
+            .bind(id, `Alpha_${i}`, staleIso, ts, staleIso, ts)
+        );
+      }
+      seedStmts.push(
+        db
+          .prepare(
+            `INSERT INTO members
+              (managed_clan_id, account_id, current_name, first_seen_at, last_synced_at, created_at, updated_at)
+             VALUES (2, 'account.b01', 'Beta_1', ?, ?, ?, ?)`
+          )
+          .bind(freshIso, freshIso, freshIso, freshIso)
+      );
+      // Pre-existing fetched match + an orphaned pending match with source_clan_id = NULL
+      seedStmts.push(
+        db
+          .prepare(
+            `INSERT INTO matches (match_id, shard, status, priority, discovered_at, source_clan_id)
+             VALUES ('match-already-fetched', 'steam', 'fetched', 100, ?, 1)`
+          )
+          .bind(staleIso),
+        db
+          .prepare(
+            `INSERT INTO matches (match_id, shard, status, priority, discovered_at, source_clan_id)
+             VALUES ('match-orphan-null', 'steam', 'pending', 50, ?, NULL)`
+          )
+          .bind(staleIso)
+      );
+      await db.batch(seedStmts);
+
+      // 1. Orphaned source_clan_id = NULL match MUST NOT inflate per-clan pendingMatchesCount
+      const preDash1 = (await (
+        await app.fetch(new Request('http://localhost/api/dashboard?clan=alpha'), env)
+      ).json()) as DashboardPayload;
+      const preDash2 = (await (
+        await app.fetch(new Request('http://localhost/api/dashboard?clan=beta'), env)
+      ).json()) as DashboardPayload;
+      expect(preDash1.config.pendingMatchesCount).toBe(0);
+      expect(preDash2.config.pendingMatchesCount).toBe(0);
+      expect(preDash1.config.lastSyncAt).toBeNull();
+      expect(preDash2.config.lastSyncAt).toBeNull();
+
+      // 2. Failed run (missing API key) MUST NOT falsely stamp lastSyncAt
+      const errRes = await runSyncStep(db, { ...env, PUBG_API_KEY: '' }, 'manual', {
+        managedClanId: 2,
+      });
+      expect(errRes.status).toBe('error');
+      const afterErrDash2 = (await (
+        await app.fetch(new Request('http://localhost/api/dashboard?clan=beta'), env)
+      ).json()) as DashboardPayload;
+      expect(afterErrDash2.config.lastSyncAt).toBeNull();
+
+      // Mock PUBG API: return requested players pointing ONLY to 'match-already-fetched'
+      const requestedPlayerBatches: string[][] = [];
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: RequestInfo | URL) => {
+          const url = String(input);
+          if (url.includes('/players?filter%5BplayerIds%5D=')) {
+            const rawIds = decodeURIComponent(url.split('filter%5BplayerIds%5D=')[1] ?? '');
+            const ids = rawIds.split(',').filter(Boolean);
+            requestedPlayerBatches.push(ids);
+            return new Response(
+              JSON.stringify({
+                data: ids.map((id) => ({
+                  id,
+                  attributes: { name: id.replace('account.', 'P_'), clanId: '', banType: 'Innocent' },
+                  relationships: {
+                    matches: { data: [{ type: 'match', id: 'match-already-fetched' }] },
+                  },
+                })),
+              }),
+              {
+                status: 200,
+                headers: {
+                  'x-ratelimit-limit': '10',
+                  'x-ratelimit-remaining': '9',
+                  'x-ratelimit-reset': String(Math.floor(Date.now() / 1000) + 60),
+                },
+              }
+            );
+          }
+          if (url.includes('/matches/match-orphan-null')) {
+            return new Response(null, { status: 404 });
+          }
+          return new Response(null, { status: 404 });
+        })
+      );
+
+      // 3. Global Cron touches ONLY Clan #1 (10 stale members) -> Clan #2 must remain untouched & matchesQueued === 0
+      const globalRes = await runSyncStep(db, env, 'cron', { skipClanRefresh: true });
+      expect(globalRes.playersSynced).toBe(10);
+      expect(globalRes.matchesQueued).toBe(0);
+
+      const postGlobalDash1 = (await (
+        await app.fetch(new Request('http://localhost/api/dashboard?clan=alpha'), env)
+      ).json()) as DashboardPayload;
+      const postGlobalDash2 = (await (
+        await app.fetch(new Request('http://localhost/api/dashboard?clan=beta'), env)
+      ).json()) as DashboardPayload;
+      expect(postGlobalDash1.config.lastSyncAt).not.toBeNull();
+      expect(postGlobalDash2.config.lastSyncAt).toBeNull();
+
+      const runsAlpha = (await (
+        await app.fetch(
+          new Request('http://localhost/api/admin/sync/runs?clan=alpha', {
+            headers: { Cookie: cookie },
+          }),
+          env
+        )
+      ).json()) as { runs: SyncRunDTO[] };
+      const runsBeta = (await (
+        await app.fetch(
+          new Request('http://localhost/api/admin/sync/runs?clan=beta', {
+            headers: { Cookie: cookie },
+          }),
+          env
+        )
+      ).json()) as { runs: SyncRunDTO[] };
+      expect(runsAlpha.runs).toHaveLength(1);
+      expect(runsAlpha.runs[0].managedClanId).toBeNull();
+      expect(runsAlpha.runs[0].touchedClanIds).toEqual([1]);
+      // Beta had 1 errored manual run (managed_clan_id = 2) and must NOT include Alpha's global cron run
+      expect(runsBeta.runs.every((r) => r.managedClanId === 2)).toBe(true);
+
+      // 4. Multi-step force refresh with `forceBefore` refreshes ALL 12 fresh members of Clan #1 across 2 steps without duplicates
+      const syncFresh = new Date(Date.now() - 2 * 60 * 1000).toISOString();
+      await db
+        .prepare('UPDATE members SET last_synced_at = ? WHERE managed_clan_id = 1')
+        .bind(syncFresh)
+        .run();
+      requestedPlayerBatches.length = 0;
+
+      const forceBefore = new Date().toISOString();
+      const fStep1 = await runSyncStep(db, env, 'manual', {
+        managedClanId: 1,
+        forcePlayers: true,
+        forceBefore,
+        skipClanRefresh: true,
+      });
+      expect(fStep1.playersSynced).toBe(10);
+      expect(fStep1.staleMembersRemaining).toBe(2);
+
+      const fStep2 = await runSyncStep(db, env, 'manual', {
+        managedClanId: 1,
+        forcePlayers: true,
+        forceBefore,
+        skipClanRefresh: true,
+      });
+      expect(fStep2.playersSynced).toBe(2);
+      expect(fStep2.staleMembersRemaining).toBe(0);
+      expect(fStep2.status).toBe('ok');
+
+      const allForcedIds = requestedPlayerBatches.flat();
+      expect(allForcedIds).toHaveLength(12);
+      expect(new Set(allForcedIds).size).toBe(12);
+
+      // A 3rd step with the same forceBefore does 0 redundant player calls
+      const fStep3 = await runSyncStep(db, env, 'manual', {
+        managedClanId: 1,
+        forcePlayers: true,
+        forceBefore,
+        skipClanRefresh: true,
+      });
+      expect(fStep3.playersSynced).toBe(0);
+      expect(fStep3.staleMembersRemaining).toBe(0);
+    } finally {
+      globalThis.fetch = originalFetch;
       close();
     }
   });

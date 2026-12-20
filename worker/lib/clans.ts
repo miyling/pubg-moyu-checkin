@@ -10,6 +10,7 @@ export interface ClanDbRow {
   clan_level: number;
   clan_member_count: number;
   clan_synced_at: string | null;
+  last_synced_at: string | null;
   shard: string;
   active_days_threshold: number;
   warning_days_threshold: number;

@@ -114,11 +114,11 @@ export async function refreshBoundClanIfNeeded(
   apiKey: string,
   clanRow: ClanDbRow,
   force = false
-): Promise<{ eventsCreated: number; rateLimit: RateLimitInfo | null }> {
-  if (!clanRow.clan_id) return { eventsCreated: 0, rateLimit: null };
+): Promise<{ eventsCreated: number; rateLimit: RateLimitInfo | null; refreshed: boolean }> {
+  if (!clanRow.clan_id) return { eventsCreated: 0, rateLimit: null, refreshed: false };
   const lastSyncMs = clanRow.clan_synced_at ? new Date(clanRow.clan_synced_at).getTime() : 0;
   if (!force && Date.now() - lastSyncMs < CLAN_REFRESH_COOLDOWN_MS) {
-    return { eventsCreated: 0, rateLimit: null };
+    return { eventsCreated: 0, rateLimit: null, refreshed: false };
   }
 
   const { clan, rateLimit } = await fetchClanInfo(apiKey, clanRow.shard || 'steam', clanRow.clan_id);
@@ -171,7 +171,7 @@ export async function refreshBoundClanIfNeeded(
     .bind(clan.clanName, clan.clanTag, clan.clanLevel, clan.clanMemberCount, now, now, clanRow.id)
     .run();
 
-  return { eventsCreated, rateLimit };
+  return { eventsCreated, rateLimit, refreshed: true };
 }
 
 /**
@@ -183,7 +183,7 @@ export async function ingestParsedMatch(
   parsed: ParsedMatch,
   allMembers: TrackedMemberMatchRef[],
   clanById: Map<number, ClanDbRow>
-): Promise<{ eventsCreated: number }> {
+): Promise<{ eventsCreated: number; touchedClanIds: number[] }> {
   const nowIso = new Date().toISOString();
   let eventsCreated = 0;
 
@@ -332,10 +332,12 @@ export async function ingestParsedMatch(
 
   // 2. Strictly per-clan Chicken Dinner grouping & Discovered Teammates recording
   const winningRostersByClan = new Map<number, Map<string, ParsedParticipant[]>>();
+  const touchedClanIds: number[] = [];
 
   for (const [managedClanId, clanMemberMap] of membersByClan) {
     const clanParticipants = parsed.participants.filter((p) => clanMemberMap.has(p.accountId));
     if (clanParticipants.length === 0) continue;
+    touchedClanIds.push(managedClanId);
 
     // Deduplicate discovered peers per (managedClanId, peer.accountId) for this single match
     const discoveredInMatch = new Map<string, { name: string; sampleMates: Set<string> }>();
@@ -498,7 +500,7 @@ export async function ingestParsedMatch(
     if (added) eventsCreated++;
   }
 
-  return { eventsCreated };
+  return { eventsCreated, touchedClanIds };
 }
 
 export async function runSyncStep(
@@ -508,6 +510,7 @@ export async function runSyncStep(
   options?: {
     managedClanId?: number;
     forcePlayers?: boolean;
+    forceBefore?: string;
     targetAccountIds?: string[];
     skipClanRefresh?: boolean;
   }
@@ -576,6 +579,11 @@ export async function runSyncStep(
     nowSec < lastRl.reset;
 
   const priorityMatchIds: string[] = [];
+  const touchedClanIds = new Set<number>();
+  const forceBeforeIso =
+    options?.forceBefore && !Number.isNaN(Date.parse(options.forceBefore))
+      ? new Date(options.forceBefore).toISOString()
+      : null;
 
   try {
     // 1. Refresh bound clan metadata if due (in global mode, refresh at most 1 stalest bound clan per step)
@@ -596,6 +604,7 @@ export async function runSyncStep(
           const clanRes = await refreshBoundClanIfNeeded(db, apiKey, clanToRefresh, false);
           eventsCreated += clanRes.eventsCreated;
           if (clanRes.rateLimit) lastRl = clanRes.rateLimit;
+          if (clanRes.refreshed) touchedClanIds.add(clanToRefresh.id);
         } catch (err) {
           if (err instanceof PubgApiError && err.status === 429) {
             await saveApiRateLimit(db, err.rateLimit);
@@ -609,6 +618,11 @@ export async function runSyncStep(
 
     // 2. Sync targeted members (on adopt) or up to 10 oldest-synced distinct players on one shard
     const cooldownCutoff = new Date(Date.now() - PLAYER_REFRESH_COOLDOWN_MS).toISOString();
+    const effectivePlayerCutoff = forceBeforeIso
+      ? forceBeforeIso
+      : options?.forcePlayers
+        ? null
+        : cooldownCutoff;
     const targetIds = options?.targetAccountIds?.filter(Boolean).slice(0, 10) ?? [];
 
     if (apiKey && status !== 'rate_limited' && !isRateLimitedNow) {
@@ -620,7 +634,7 @@ export async function runSyncStep(
       } else if (scopedClan) {
         batchShard = scopedClan.shard || env.DEFAULT_SHARD || 'steam';
         const rows = (
-          options?.forcePlayers
+          effectivePlayerCutoff === null
             ? await db
                 .prepare(
                   `SELECT account_id
@@ -640,38 +654,39 @@ export async function runSyncStep(
                    ORDER BY COALESCE(last_synced_at, '') ASC
                    LIMIT ?`
                 )
-                .bind(scopedClan.id, cooldownCutoff, MAX_PLAYER_BATCHES_PER_STEP * 10)
+                .bind(scopedClan.id, effectivePlayerCutoff, MAX_PLAYER_BATCHES_PER_STEP * 10)
                 .all<{ account_id: string }>()
         ).results ?? [];
         batchAccountIds = rows.map((r) => r.account_id);
       } else {
         // Global sync: pick shard of stalest member first, then up to 10 distinct accounts on that shard
-        const stalestRow = options?.forcePlayers
-          ? await db
-              .prepare(
-                `SELECT c.shard
-                 FROM members m
-                 INNER JOIN clans c ON c.id = m.managed_clan_id
-                 ORDER BY COALESCE(m.last_synced_at, '') ASC
-                 LIMIT 1`
-              )
-              .first<{ shard: string }>()
-          : await db
-              .prepare(
-                `SELECT c.shard
-                 FROM members m
-                 INNER JOIN clans c ON c.id = m.managed_clan_id
-                 WHERE m.last_synced_at IS NULL OR m.last_synced_at < ?
-                 ORDER BY COALESCE(m.last_synced_at, '') ASC
-                 LIMIT 1`
-              )
-              .bind(cooldownCutoff)
-              .first<{ shard: string }>();
+        const stalestRow =
+          effectivePlayerCutoff === null
+            ? await db
+                .prepare(
+                  `SELECT c.shard
+                   FROM members m
+                   INNER JOIN clans c ON c.id = m.managed_clan_id
+                   ORDER BY COALESCE(m.last_synced_at, '') ASC
+                   LIMIT 1`
+                )
+                .first<{ shard: string }>()
+            : await db
+                .prepare(
+                  `SELECT c.shard
+                   FROM members m
+                   INNER JOIN clans c ON c.id = m.managed_clan_id
+                   WHERE m.last_synced_at IS NULL OR m.last_synced_at < ?
+                   ORDER BY COALESCE(m.last_synced_at, '') ASC
+                   LIMIT 1`
+                )
+                .bind(effectivePlayerCutoff)
+                .first<{ shard: string }>();
 
         if (stalestRow) {
           batchShard = stalestRow.shard || env.DEFAULT_SHARD || 'steam';
           const rows = (
-            options?.forcePlayers
+            effectivePlayerCutoff === null
               ? await db
                   .prepare(
                     `SELECT m.account_id
@@ -695,7 +710,7 @@ export async function runSyncStep(
                      ORDER BY MIN(COALESCE(m.last_synced_at, '')) ASC
                      LIMIT ?`
                   )
-                  .bind(batchShard, cooldownCutoff, MAX_PLAYER_BATCHES_PER_STEP * 10)
+                  .bind(batchShard, effectivePlayerCutoff, MAX_PLAYER_BATCHES_PER_STEP * 10)
                   .all<{ account_id: string }>()
           ).results ?? [];
           batchAccountIds = rows.map((r) => r.account_id);
@@ -756,6 +771,7 @@ export async function runSyncStep(
               let anyFirstSync = false;
 
               for (const prev of memberships) {
+                touchedClanIds.add(prev.managed_clan_id);
                 if (!prev.last_synced_at) anyFirstSync = true;
                 const clanRow = clanById.get(prev.managed_clan_id);
                 const boundClan = clanRow?.clan_id ?? '';
@@ -880,6 +896,8 @@ export async function runSyncStep(
                            VALUES (?, ?, 'pending', ?, ?, ?)
                            ON CONFLICT(match_id) DO UPDATE SET
                              status = 'pending',
+                             retry_count = 0,
+                             error_message = NULL,
                              priority = MAX(matches.priority, excluded.priority),
                              discovered_at = excluded.discovered_at,
                              source_clan_id = excluded.source_clan_id`
@@ -891,7 +909,9 @@ export async function runSyncStep(
                            VALUES (?, ?, 'pending', ?, ?, ?)
                            ON CONFLICT(match_id) DO UPDATE SET
                              priority = MAX(matches.priority, excluded.priority),
-                             source_clan_id = COALESCE(matches.source_clan_id, excluded.source_clan_id)`
+                             source_clan_id = COALESCE(matches.source_clan_id, excluded.source_clan_id)
+                           WHERE matches.status = 'pending'
+                             AND (excluded.priority > matches.priority OR matches.source_clan_id IS NULL)`
                         )
                         .bind(mid, batchShard, prio, nowIso, queueSourceClanId);
                 });
@@ -907,6 +927,7 @@ export async function runSyncStep(
               if (!returnedIds.has(accId)) {
                 const memberships = rowsByAccount.get(accId) ?? [];
                 for (const prev of memberships) {
+                  touchedClanIds.add(prev.managed_clan_id);
                   await db
                     .prepare(
                       'UPDATE members SET last_synced_at = ?, last_sync_error = ?, updated_at = ? WHERE managed_clan_id = ? AND account_id = ?'
@@ -963,7 +984,7 @@ export async function runSyncStep(
                 .prepare(
                   `SELECT match_id, shard FROM matches
                    WHERE status = 'pending' AND retry_count < 3
-                     AND (source_clan_id = ? OR source_clan_id IS NULL)
+                     AND source_clan_id = ?
                    ORDER BY priority DESC, discovered_at DESC
                    LIMIT ?`
                 )
@@ -1029,6 +1050,9 @@ export async function runSyncStep(
           matchesFetched++;
           const ingestRes = await ingestParsedMatch(db, parsed, allMembers, clanById);
           eventsCreated += ingestRes.eventsCreated;
+          for (const cid of ingestRes.touchedClanIds) {
+            touchedClanIds.add(cid);
+          }
         }
       }
     }
@@ -1038,13 +1062,13 @@ export async function runSyncStep(
   }
 
   const finishedAt = new Date().toISOString();
-  const staleCutoff = new Date(Date.now() - PLAYER_REFRESH_COOLDOWN_MS).toISOString();
+  const staleCutoff = forceBeforeIso ?? new Date(Date.now() - PLAYER_REFRESH_COOLDOWN_MS).toISOString();
 
   const [pendingCountRow, staleCountRow] = await Promise.all([
     scopedClan
       ? db
           .prepare(
-            `SELECT COUNT(*) as cnt FROM matches WHERE status = 'pending' AND retry_count < 3 AND (source_clan_id = ? OR source_clan_id IS NULL)`
+            `SELECT COUNT(*) as cnt FROM matches WHERE status = 'pending' AND retry_count < 3 AND source_clan_id = ?`
           )
           .bind(scopedClan.id)
           .first<{ cnt: number }>()
@@ -1079,26 +1103,40 @@ export async function runSyncStep(
         : `同步完成：成员 ${playersSynced}，新解析对局 ${matchesFetched}${eventsCreated > 0 ? `，新增动态 ${eventsCreated} 条` : ''}`;
   }
 
-  await db
-    .prepare(
-      `INSERT INTO sync_runs
-        (managed_clan_id, trigger_type, players_synced, matches_queued, matches_fetched, events_created, rate_limit_remaining, status, message, started_at, finished_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    )
-    .bind(
-      scopedClan?.id ?? null,
-      triggerType,
-      playersSynced,
-      matchesQueued,
-      matchesFetched,
-      eventsCreated,
-      lastRl.remaining,
-      status,
-      message,
-      startedAt,
-      finishedAt
-    )
-    .run();
+  // Stamp per-clan last_synced_at ONLY for clans actually touched (or explicitly checked with status === 'ok')
+  const clansToStamp = new Set<number>(touchedClanIds);
+  if (scopedClan && status === 'ok') {
+    clansToStamp.add(scopedClan.id);
+    touchedClanIds.add(scopedClan.id);
+  }
+  const touchedList = Array.from(touchedClanIds).sort((a, b) => a - b);
+
+  const finalizeStmts: D1PreparedStatement[] = Array.from(clansToStamp).map((cid) =>
+    db.prepare('UPDATE clans SET last_synced_at = ? WHERE id = ?').bind(finishedAt, cid)
+  );
+  finalizeStmts.push(
+    db
+      .prepare(
+        `INSERT INTO sync_runs
+          (managed_clan_id, touched_clan_ids, trigger_type, players_synced, matches_queued, matches_fetched, events_created, rate_limit_remaining, status, message, started_at, finished_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .bind(
+        scopedClan?.id ?? null,
+        JSON.stringify(touchedList),
+        triggerType,
+        playersSynced,
+        matchesQueued,
+        matchesFetched,
+        eventsCreated,
+        lastRl.remaining,
+        status,
+        message,
+        startedAt,
+        finishedAt
+      )
+  );
+  await db.batch(finalizeStmts);
 
   if (triggerType === 'cron' && status === 'ok') {
     try {

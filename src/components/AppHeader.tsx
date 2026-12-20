@@ -113,7 +113,11 @@ export function AppHeader({
             ·
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="live-dot" />
+            {config.lastSyncAt ? (
+              <span className="live-dot" />
+            ) : (
+              <span className="inline-block h-[7px] w-[7px] rounded-full bg-slate-300 dark:bg-slate-600" />
+            )}
             <span>上次同步</span>
             <strong className="font-mono-num font-semibold text-slate-800 dark:text-slate-200">
               {config.lastSyncAt ? formatDateTime(config.lastSyncAt) : '尚未同步'}

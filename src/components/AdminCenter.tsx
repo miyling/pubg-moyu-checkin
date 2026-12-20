@@ -329,11 +329,15 @@ export function AdminCenter({
       let totalFetched = 0;
       let totalEvents = 0;
 
+      // Capture a single force cutoff so multi-step force refresh advances across the clan without re-syncing fresh rows
+      const forceBefore = forcePlayers ? new Date().toISOString() : undefined;
+
       // Loop up to 6 steps per click so queue drains rapidly while staying within CF limits
       for (let step = 1; step <= 6; step++) {
         setSyncStatusMsg(`正在同步第 ${step} 批数据…`);
         const res = await api.runSyncStep({
-          forcePlayers: step === 1 && forcePlayers,
+          forcePlayers,
+          forceBefore,
           clan: scope === 'clan' ? config.id : undefined,
           scope,
           auditLog: step === 1,

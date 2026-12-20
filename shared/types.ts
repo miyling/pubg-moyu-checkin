@@ -231,6 +231,7 @@ export interface SyncRunDTO {
   id: number;
   managedClanId: number | null;
   clanName?: string;
+  touchedClanIds?: number[];
   triggerType: string;
   playersSynced: number;
   matchesQueued: number;

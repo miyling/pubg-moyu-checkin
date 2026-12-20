@@ -248,6 +248,8 @@ adminRoutes.post('/clans', async (c) => {
                  VALUES (?, ?, 'pending', ?, ?, ?)
                  ON CONFLICT(match_id) DO UPDATE SET
                    status = 'pending',
+                   retry_count = 0,
+                   error_message = NULL,
                    priority = MAX(matches.priority, excluded.priority),
                    source_clan_id = excluded.source_clan_id`
               ).bind(mid, shard, idx === 0 ? 100 : idx < 5 ? 60 : 20, now, newId)
@@ -1027,6 +1029,8 @@ adminRoutes.post('/members/import', async (c) => {
                    VALUES (?, ?, 'pending', ?, ?, ?)
                    ON CONFLICT(match_id) DO UPDATE SET
                      status = 'pending',
+                     retry_count = 0,
+                     error_message = NULL,
                      priority = MAX(matches.priority, excluded.priority),
                      source_clan_id = excluded.source_clan_id`
                 ).bind(mid, shard, idx === 0 ? 100 : idx < 5 ? 60 : 20, nowIso, targetClan.id)
@@ -1035,7 +1039,9 @@ adminRoutes.post('/members/import', async (c) => {
                    VALUES (?, ?, 'pending', ?, ?, ?)
                    ON CONFLICT(match_id) DO UPDATE SET
                      priority = MAX(matches.priority, excluded.priority),
-                     source_clan_id = COALESCE(matches.source_clan_id, excluded.source_clan_id)`
+                     source_clan_id = COALESCE(matches.source_clan_id, excluded.source_clan_id)
+                   WHERE matches.status = 'pending'
+                     AND (excluded.priority > matches.priority OR matches.source_clan_id IS NULL)`
                 ).bind(mid, shard, idx === 0 ? 100 : idx < 5 ? 60 : 20, nowIso, targetClan.id)
           );
           const res = await c.env.DB.batch(stmts);
@@ -1257,12 +1263,14 @@ adminRoutes.post('/sync/step', async (c) => {
   const body = await c.req
     .json<{
       forcePlayers?: boolean;
+      forceBefore?: string;
       scope?: 'clan' | 'all';
       managedClanId?: number;
       auditLog?: boolean;
     }>()
     .catch(() => ({
       forcePlayers: false,
+      forceBefore: undefined,
       scope: undefined,
       managedClanId: undefined,
       auditLog: true,
@@ -1287,6 +1295,7 @@ adminRoutes.post('/sync/step', async (c) => {
   const result = await runSyncStep(c.env.DB, c.env, 'manual', {
     managedClanId,
     forcePlayers: Boolean(body.forcePlayers),
+    forceBefore: typeof body.forceBefore === 'string' ? body.forceBefore : undefined,
   });
 
   if (body.auditLog !== false) {
@@ -1336,14 +1345,21 @@ adminRoutes.get('/sync/runs', async (c) => {
     `SELECT sr.*, c.clan_name
      FROM sync_runs sr
      LEFT JOIN clans c ON c.id = sr.managed_clan_id
-     WHERE sr.managed_clan_id = ? OR sr.managed_clan_id IS NULL
+     WHERE sr.managed_clan_id = ?
+        OR (
+          sr.managed_clan_id IS NULL
+          AND EXISTS (
+            SELECT 1 FROM json_each(sr.touched_clan_ids) WHERE value = ?
+          )
+        )
      ORDER BY sr.id DESC
      LIMIT 20`
   )
-    .bind(targetClan.id)
+    .bind(targetClan.id, targetClan.id)
     .all<{
       id: number;
       managed_clan_id: number | null;
+      touched_clan_ids: string | null;
       clan_name: string | null;
       trigger_type: string;
       players_synced: number;
@@ -1357,21 +1373,35 @@ adminRoutes.get('/sync/runs', async (c) => {
       finished_at: string;
     }>();
 
-  const runs: SyncRunDTO[] = (res.results ?? []).map((r) => ({
-    id: r.id,
-    managedClanId: r.managed_clan_id,
-    clanName: r.clan_name || undefined,
-    triggerType: r.trigger_type,
-    playersSynced: r.players_synced,
-    matchesQueued: r.matches_queued,
-    matchesFetched: r.matches_fetched,
-    eventsCreated: r.events_created,
-    rateLimitRemaining: r.rate_limit_remaining,
-    status: r.status,
-    message: r.message,
-    startedAt: r.started_at,
-    finishedAt: r.finished_at,
-  }));
+  const runs: SyncRunDTO[] = (res.results ?? []).map((r) => {
+    let touchedClanIds: number[] = [];
+    if (r.touched_clan_ids) {
+      try {
+        const parsed = JSON.parse(r.touched_clan_ids);
+        if (Array.isArray(parsed)) {
+          touchedClanIds = parsed.map((v) => Number(v)).filter((n) => Number.isFinite(n));
+        }
+      } catch {
+        touchedClanIds = [];
+      }
+    }
+    return {
+      id: r.id,
+      managedClanId: r.managed_clan_id,
+      clanName: r.clan_name || undefined,
+      touchedClanIds,
+      triggerType: r.trigger_type,
+      playersSynced: r.players_synced,
+      matchesQueued: r.matches_queued,
+      matchesFetched: r.matches_fetched,
+      eventsCreated: r.events_created,
+      rateLimitRemaining: r.rate_limit_remaining,
+      status: r.status,
+      message: r.message,
+      startedAt: r.started_at,
+      finishedAt: r.finished_at,
+    };
+  });
 
   return c.json({ runs });
 });

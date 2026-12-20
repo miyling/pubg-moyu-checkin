@@ -238,6 +238,7 @@ export const api = {
 
   runSyncStep: (options?: {
     forcePlayers?: boolean;
+    forceBefore?: string;
     clan?: ClanKey;
     scope?: 'clan' | 'all';
     auditLog?: boolean;
@@ -248,6 +249,7 @@ export const api = {
         method: 'POST',
         body: JSON.stringify({
           forcePlayers: Boolean(options?.forcePlayers),
+          ...(options?.forceBefore ? { forceBefore: options.forceBefore } : {}),
           scope: options?.scope ?? 'clan',
           auditLog: options?.auditLog ?? true,
         }),
