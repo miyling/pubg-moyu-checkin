@@ -195,12 +195,12 @@ export function AppHeader({
           >
             <RefreshCw className={`h-4 w-4 ${isRefreshing ? 'animate-spin' : ''}`} />
           </Button>
-          <Button size="sm" variant="danger-soft" onPress={onOpenPurge}>
-            <Download className="h-3.5 w-3.5" />
-            导出清人名单
-          </Button>
           {isAdmin ? (
             <>
+              <Button size="sm" variant="danger-soft" onPress={onOpenPurge}>
+                <Download className="h-3.5 w-3.5" />
+                导出清人名单
+              </Button>
               <Button size="sm" variant="secondary" onPress={onOpenCreateClan}>
                 <Plus className="h-3.5 w-3.5" />
                 新增战队

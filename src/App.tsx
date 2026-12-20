@@ -183,6 +183,8 @@ export default function App() {
   async function handleLogout() {
     try {
       await api.logout();
+      setShowPurge(false);
+      setShowCreateClan(false);
       toast.info('已切换回公开只读模式');
       await loadDashboard(true);
     } catch (err) {
@@ -227,7 +229,7 @@ export default function App() {
               onSelectClan={(slug) => handleSelectClan(slug, 'push')}
               onOpenCreateClan={() => setShowCreateClan(true)}
               onRefresh={() => loadDashboard(true)}
-              onOpenPurge={() => setShowPurge(true)}
+              onOpenPurge={() => data.isAdmin && setShowPurge(true)}
               onOpenLogin={() => setShowLogin(true)}
               onOpenAdmin={() => setActiveTab('admin')}
               onLogout={handleLogout}
@@ -377,16 +379,18 @@ export default function App() {
             />
           )}
 
-          {/* Purge List Export Modal */}
-          <PurgeExportModal
-            isOpen={showPurge}
-            onClose={() => setShowPurge(false)}
-            clanName={data.config.clanName}
-            clanSlug={data.config.slug}
-            defaultDays={data.config.warningDaysThreshold}
-            members={data.members}
-            isAdmin={data.isAdmin}
-          />
+          {/* Purge List Export Modal (Admin only) */}
+          {data.isAdmin && (
+            <PurgeExportModal
+              isOpen={showPurge}
+              onClose={() => setShowPurge(false)}
+              clanName={data.config.clanName}
+              clanSlug={data.config.slug}
+              defaultDays={data.config.warningDaysThreshold}
+              members={data.members}
+              isAdmin={data.isAdmin}
+            />
+          )}
         </div>
       )}
     </>
