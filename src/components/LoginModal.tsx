@@ -44,17 +44,20 @@ export function LoginModal({ isOpen, onClose, onSuccess }: LoginModalProps) {
       <Modal.Container size="sm">
         <Modal.Dialog className="border border-slate-900/10 bg-overlay shadow-2xl dark:border-white/12">
           <Modal.CloseTrigger />
-            <Modal.Header>
-              <Modal.Heading className="flex items-center gap-2 text-base font-bold text-slate-900 dark:text-slate-50">
-                <Lock className="h-4 w-4 text-amber-500 dark:text-amber-400" />
-                管理员登录
+          <form onSubmit={handleSubmit}>
+            <Modal.Header className="border-b border-slate-900/[0.08] pb-4 dark:border-white/[0.08]">
+              <Modal.Heading className="flex items-center gap-2.5 text-base font-bold text-slate-900 dark:text-slate-50">
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-amber-500/15 text-amber-600 dark:bg-amber-400/15 dark:text-amber-300">
+                  <Lock className="h-4 w-4" />
+                </span>
+                <span>管理员登录</span>
               </Modal.Heading>
             </Modal.Header>
-            <form onSubmit={handleSubmit}>
-              <Modal.Body className="space-y-3">
-                <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-                  公开面板默认只读，管理员登录后可配置战队、导入成员及管理数据同步。
-                </p>
+            <Modal.Body className="space-y-4">
+              <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+                公开面板默认只读，管理员登录后可配置战队、导入成员及管理数据同步。
+              </p>
+              <div className="space-y-1.5">
                 <Input
                   type="password"
                   value={password}
@@ -64,15 +67,16 @@ export function LoginModal({ isOpen, onClose, onSuccess }: LoginModalProps) {
                   fullWidth
                 />
                 {error && <div className="text-xs text-rose-600 dark:text-rose-400">{error}</div>}
-              </Modal.Body>
-              <Modal.Footer className="gap-2">
-                <Button type="button" variant="secondary" size="sm" onPress={onClose}>
-                  取消
-                </Button>
-                <Button type="submit" variant="primary" size="sm" isDisabled={submitting}>
-                  {submitting ? '验证中…' : '确认登录'}
-                </Button>
-              </Modal.Footer>
+              </div>
+            </Modal.Body>
+            <Modal.Footer className="border-t border-slate-900/[0.08] pt-4 dark:border-white/[0.08]">
+              <Button type="button" variant="secondary" size="sm" onPress={onClose}>
+                取消
+              </Button>
+              <Button type="submit" variant="primary" size="sm" isDisabled={submitting}>
+                {submitting ? '验证中…' : '确认登录'}
+              </Button>
+            </Modal.Footer>
           </form>
         </Modal.Dialog>
       </Modal.Container>

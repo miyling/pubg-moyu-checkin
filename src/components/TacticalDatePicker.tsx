@@ -115,7 +115,7 @@ export function TacticalDatePicker({
       <DatePicker.Popover
         placement={placement}
         shouldCloseOnInteractOutside={(el) => !groupRef.current?.contains(el)}
-        className="rounded-2xl border border-slate-900/10 bg-overlay p-3.5 shadow-2xl dark:border-white/12"
+        className="rounded-2xl border border-slate-900/10 bg-overlay p-4 shadow-2xl dark:border-white/12"
       >
         <Calendar
           aria-label={ariaLabel}
@@ -148,8 +148,8 @@ export function TacticalDatePicker({
         </Calendar>
 
         {/* Tactical Quick Expiry Presets */}
-        <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-900/[0.08] pt-2.5 text-[11px] dark:border-white/[0.08]">
-          <div className="flex items-center gap-1">
+        <div className="mt-3.5 flex items-center justify-between gap-2 border-t border-slate-900/[0.08] pt-3 text-[11px] dark:border-white/[0.08]">
+          <div className="flex items-center gap-1.5">
             {(
               [
                 [7, '+7天'],

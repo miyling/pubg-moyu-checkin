@@ -164,7 +164,7 @@ export function SeasonStatsSection({ accountId, clanKey }: SeasonStatsSectionPro
   };
 
   return (
-    <div className="bento-surface rounded-2xl p-4 space-y-3">
+    <div className="bento-surface space-y-3.5 rounded-2xl p-4">
       {/* Header + Season Selector + Refresh */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-200">
@@ -291,7 +291,7 @@ export function SeasonStatsSection({ accountId, clanKey }: SeasonStatsSectionPro
           )}
 
           {/* Hero 3-Metric Combat Strip: KD / ADR / Win Rate */}
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-3 gap-2.5">
             <div className="rounded-xl border border-slate-900/[0.08] bg-slate-900/[0.03] px-3 py-2.5 dark:border-white/[0.07] dark:bg-black/25">
               <div className="text-[11px] text-slate-500 dark:text-slate-400">K/D</div>
               <div className={`font-mono-num mt-0.5 text-lg font-extrabold ${kdColor(activeTab.data.kd)}`}>
@@ -324,7 +324,7 @@ export function SeasonStatsSection({ accountId, clanKey }: SeasonStatsSectionPro
           </div>
 
           {/* Secondary 4-Metric Telemetry Strip */}
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
             <div className="rounded-xl border border-slate-900/[0.07] bg-slate-900/[0.02] px-2.5 py-2 dark:border-white/[0.05] dark:bg-white/[0.02]">
               <div className="text-[10.5px] text-slate-500 dark:text-slate-400">前十率</div>
               <div className="font-mono-num mt-0.5 text-xs font-bold text-slate-900 dark:text-slate-100">

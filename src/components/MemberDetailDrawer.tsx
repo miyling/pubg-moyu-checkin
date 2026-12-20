@@ -199,15 +199,15 @@ export function MemberDetailDrawer({
       variant="blur"
     >
       <Drawer.Content placement="right">
-        <Drawer.Dialog className="h-full w-full max-w-[540px] border-l border-slate-900/10 bg-[#f7f9fc] dark:border-white/10 dark:bg-[#0f141d]">
+        <Drawer.Dialog className="h-full w-full max-w-[560px] border-l border-slate-900/10 bg-[#f7f9fc] dark:border-white/10 dark:bg-[#0f141d]">
           <Drawer.CloseTrigger />
-            <Drawer.Header className="border-b border-slate-900/[0.08] pb-3 dark:border-white/[0.07]">
-              <Drawer.Heading className="text-sm font-semibold text-slate-600 dark:text-slate-300">
-                成员活跃档案
-              </Drawer.Heading>
-            </Drawer.Header>
+          <Drawer.Header className="border-b border-slate-900/[0.08] dark:border-white/[0.08]">
+            <Drawer.Heading className="text-sm font-semibold text-slate-600 dark:text-slate-300">
+              成员活跃档案
+            </Drawer.Heading>
+          </Drawer.Header>
 
-            <Drawer.Body className="space-y-5 py-4">
+          <Drawer.Body className="space-y-6 pt-5 pb-8">
               {loading || !detail ? (
                 <div className="flex flex-col items-center justify-center py-20">
                   <Spinner size="lg" />
@@ -318,7 +318,7 @@ export function MemberDetailDrawer({
 
                   {/* 30-Day Activity Heatmap */}
                   <div>
-                    <div className="mb-2 flex items-center justify-between text-xs font-semibold text-slate-800 dark:text-slate-200">
+                    <div className="mb-3 flex items-center justify-between text-xs font-semibold text-slate-800 dark:text-slate-200">
                       <span>近 30 天活跃热力日历</span>
                       <span className="text-[11px] font-normal text-slate-500 dark:text-slate-400">
                         绿格=对局强度 · 金点=与队友同排
@@ -347,7 +347,7 @@ export function MemberDetailDrawer({
                         );
                       })}
                     </div>
-                    <div className="mt-1.5 flex justify-between text-[10.5px] text-slate-500">
+                    <div className="mt-2 flex justify-between text-[10.5px] text-slate-500">
                       <span>30 天前</span>
                       <span>今日</span>
                     </div>
@@ -356,10 +356,10 @@ export function MemberDetailDrawer({
                   {/* Frequent Clan Squadmates */}
                   {detail.topMates.length > 0 && (
                     <div>
-                      <div className="mb-2 text-xs font-semibold text-slate-800 dark:text-slate-200">
+                      <div className="mb-3 text-xs font-semibold text-slate-800 dark:text-slate-200">
                         近 30 天常驻开黑搭档
                       </div>
-                      <div className="flex flex-wrap gap-1.5">
+                      <div className="flex flex-wrap gap-2">
                         {detail.topMates.map((tm) => (
                           <Chip key={tm.name} size="sm" variant="soft" color="warning">
                             {tm.name}{' '}
@@ -382,12 +382,12 @@ export function MemberDetailDrawer({
                   {/* Member Event Timeline */}
                   {detail.events.length > 0 && (
                     <div>
-                      <div className="mb-2 text-xs font-semibold text-slate-800 dark:text-slate-200">相关战队动态</div>
-                      <div className="space-y-1.5">
+                      <div className="mb-3 text-xs font-semibold text-slate-800 dark:text-slate-200">相关战队动态</div>
+                      <div className="space-y-2">
                         {detail.events.slice(0, 6).map((ev) => (
                           <div
                             key={ev.id}
-                            className="rounded-xl border border-slate-900/[0.08] bg-white px-3 py-2 text-xs dark:border-white/[0.06] dark:bg-white/[0.02]"
+                            className="rounded-xl border border-slate-900/[0.08] bg-white px-3.5 py-2.5 text-xs dark:border-white/[0.06] dark:bg-white/[0.02]"
                           >
                             <div className="flex items-center justify-between gap-2">
                               <span className="font-semibold text-slate-900 dark:text-slate-100">{ev.title}</span>
@@ -395,7 +395,7 @@ export function MemberDetailDrawer({
                                 {formatDateTime(ev.occurredAt)}
                               </span>
                             </div>
-                            <div className="mt-0.5 text-[11.5px] text-slate-600 dark:text-slate-400">{ev.detail}</div>
+                            <div className="mt-1 text-[11.5px] text-slate-600 dark:text-slate-400">{ev.detail}</div>
                           </div>
                         ))}
                       </div>
@@ -404,19 +404,19 @@ export function MemberDetailDrawer({
 
                   {/* Admin-Only Private Protection & Remark Editor (NEVER rendered for public visitors) */}
                   {isAdmin && (
-                    <div className="rounded-2xl border border-dashed border-slate-400/55 bg-white p-4 space-y-3.5 dark:border-slate-500/35 dark:bg-white/[0.025]">
+                    <div className="space-y-4 rounded-2xl border border-dashed border-slate-400/55 bg-white p-5 dark:border-slate-500/35 dark:bg-white/[0.025]">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-200">
+                        <div className="flex items-center gap-2 text-xs font-bold text-slate-800 dark:text-slate-200">
                           <Shield className="h-3.5 w-3.5 text-amber-500 dark:text-amber-400" />
                           <span>管理员私密配置</span>
                         </div>
-                        <span className="rounded-full border border-slate-900/10 bg-slate-900/[0.04] px-2 py-0.5 text-[10.5px] font-medium text-slate-500 dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-400">
+                        <span className="rounded-full border border-slate-900/10 bg-slate-900/[0.04] px-2.5 py-0.5 text-[10.5px] font-medium text-slate-500 dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-400">
                           受保护状态前台完全不可见
                         </span>
                       </div>
 
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                        <div className="space-y-1">
+                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                        <div className="space-y-1.5">
                           <Label className="text-xs text-slate-500 dark:text-slate-400">群昵称 / 备注</Label>
                           <Input
                             value={nickname}
@@ -425,7 +425,7 @@ export function MemberDetailDrawer({
                             fullWidth
                           />
                         </div>
-                        <div className="space-y-1">
+                        <div className="space-y-1.5">
                           <Label className="text-xs text-slate-500 dark:text-slate-400">队内角色</Label>
                           <Select
                             aria-label="队内角色"
@@ -449,7 +449,7 @@ export function MemberDetailDrawer({
                       </div>
 
                       <div
-                        className={`rounded-xl border px-3.5 py-3 transition-colors space-y-3 ${
+                        className={`space-y-3.5 rounded-xl border p-4 transition-colors ${
                           isExempt
                             ? 'border-amber-500/40 bg-amber-500/[0.08] dark:border-amber-400/35 dark:bg-amber-400/[0.07]'
                             : 'border-slate-900/10 bg-slate-900/[0.025] hover:border-slate-900/20 dark:border-white/[0.09] dark:bg-black/20 dark:hover:border-white/16'
@@ -494,7 +494,7 @@ export function MemberDetailDrawer({
                         </Switch>
 
                         {isExempt && (
-                          <div className="grid grid-cols-1 gap-2 border-t border-slate-900/[0.08] pt-3 dark:border-white/[0.08] sm:grid-cols-5">
+                          <div className="grid grid-cols-1 gap-3 border-t border-slate-900/[0.08] pt-3.5 dark:border-white/[0.08] sm:grid-cols-5">
                             <Input
                               value={exemptReason}
                               onChange={(e) => setExemptReason(e.target.value)}
@@ -513,7 +513,7 @@ export function MemberDetailDrawer({
                         )}
                       </div>
 
-                      <div className="flex items-center justify-between gap-2 pt-1">
+                      <div className="flex items-center justify-between gap-2.5 border-t border-slate-900/[0.08] pt-4 dark:border-white/[0.08]">
                         <Button
                           size="sm"
                           variant="primary"

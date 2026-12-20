@@ -113,7 +113,7 @@
 
   html,
   body {
-    font-family: "Space Grotesk", "Noto Sans SC", "PingFang SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-family: "Noto Sans SC", "PingFang SC", "Space Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     min-height: 100%;
   }
 
@@ -130,17 +130,91 @@
 }
 
 @layer components {
+  /* =========================================================================
+   * Global Spacing & Component Rhythm Specification (4px Grid)
+   * - Form label -> control: 6px (gap-1.5 / space-y-1.5, block labels)
+   * - Modal: 24px padding, 20px header->body, 24px body->footer, 10px footer gap
+   * - Small chips & buttons: balanced optical padding across light & dark
+   * ========================================================================= */
+
+  /* Fix Tailwind v4 space-y-* (margin-block-end) collapsing to 0 on inline <label> */
+  .label {
+    @apply block leading-snug;
+  }
+
+  /* Unified Modal vertical rhythm & close-button clearance */
+  .modal__header {
+    @apply pr-8;
+  }
+
+  .modal__header + .modal__body,
+  .modal__header + form {
+    @apply mt-5;
+  }
+
+  .modal__body + .modal__footer {
+    @apply mt-6;
+  }
+
+  .modal__footer {
+    @apply gap-2.5;
+  }
+
+  /* Unified Drawer full-bleed scroll container so the scrollbar hugs the panel edge
+     with generous content clearance instead of HeroUI's 3px inset inside p-6. */
+  .drawer__dialog {
+    @apply p-0;
+  }
+
+  .drawer__header {
+    @apply px-6 py-4 pr-14;
+  }
+
+  .drawer__header + .drawer__body,
+  .drawer__body + .drawer__footer {
+    @apply mt-0;
+  }
+
+  .drawer__body {
+    @apply m-0 px-6 py-5;
+  }
+
+  .drawer__footer {
+    @apply px-6 py-4;
+  }
+
+  .drawer__close-trigger {
+    @apply end-6 top-3.5;
+  }
+
+  /* Reclaim clear-button width when SearchField is empty so placeholders never clip early */
+  .search-field[data-empty="true"] [data-slot="search-field-clear-button"] {
+    @apply hidden;
+  }
+
+  .search-field[data-empty="true"] .search-field__input {
+    @apply pe-3;
+  }
+
   /* Unified HeroUI button sizing & optical edge balance across light & dark surfaces */
   .button {
-    @apply h-9 px-4 text-[13.5px] font-medium;
+    @apply h-9 gap-1.5 px-4 text-[13.5px] leading-none font-medium;
+  }
+
+  .button svg:not([data-slot="spinner"] svg, [data-slot="link-icon"] svg) {
+    @apply my-0;
   }
 
   .button--sm {
-    @apply h-8 px-3 text-[13px];
+    @apply h-8 gap-1.5 px-3 text-[13px] leading-none;
   }
 
   .button--icon-only.button--sm {
     @apply h-8 w-8 px-0;
+  }
+
+  .chip--sm {
+    @apply gap-1 px-2 py-[3px] text-[11.5px] leading-4;
   }
 
   .button--primary {

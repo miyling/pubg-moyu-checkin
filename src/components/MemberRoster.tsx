@@ -184,7 +184,7 @@ export function MemberRoster({
 
   if (members.length === 0) {
     return (
-      <div className="bento-surface mt-4 flex flex-col items-center justify-center rounded-2xl px-6 py-16 text-center">
+      <div className="bento-surface mt-5 flex flex-col items-center justify-center rounded-2xl px-6 py-16 text-center">
         <div className="mb-4 grid h-14 w-14 place-items-center rounded-2xl bg-amber-500/12 text-amber-600 dark:bg-amber-400/12 dark:text-amber-300">
           <Users className="h-7 w-7" />
         </div>
@@ -201,10 +201,10 @@ export function MemberRoster({
   }
 
   return (
-    <div className="mt-4 space-y-3">
+    <div className="mt-5 space-y-4">
       {/* Toolbar: Filter Pills + HeroUI SearchField + HeroUI Select */}
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-2">
           {(
             [
               ['all', `全部 (${counts.total})`],
@@ -239,12 +239,12 @@ export function MemberRoster({
           )}
         </div>
 
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
           <SearchField
             value={search}
             onChange={onSearchChange}
             aria-label="搜索成员"
-            className="w-full sm:w-56"
+            className="w-full sm:w-64"
           >
             <SearchField.Group>
               <SearchField.SearchIcon />
@@ -390,7 +390,7 @@ export function MemberRoster({
       </div>
 
       {/* Mobile Responsive Card List (below md) */}
-      <div className="space-y-2.5 md:hidden">
+      <div className="space-y-3 md:hidden">
         {filtered.map((m) => {
           const meta = STATUS_META[m.status];
           return (

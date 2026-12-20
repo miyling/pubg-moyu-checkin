@@ -276,41 +276,59 @@ export function HeroBentoDeck({
 
       {/* Bento 2: Upgraded Interactive 14-Day Recharts Activity Pulse Chart */}
       <Card className="bento-surface rounded-2xl p-5 xl:col-span-5 flex flex-col justify-between">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">近 14 天战队活跃脉冲</h2>
+        <div>
+          <div className="flex min-h-8 flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <h2 className="truncate text-sm font-bold text-slate-900 dark:text-slate-100">
+                近 14 天战队活跃脉冲
+              </h2>
               {summary.wins14d > 0 && (
-                <Chip size="sm" variant="soft" color="warning" className="font-mono-num">
-                  <Trophy className="h-3 w-3" /> {summary.wins14d} 吃鸡
+                <Chip size="sm" variant="soft" color="warning" className="font-mono-num shrink-0">
+                  <Trophy className="h-3 w-3 shrink-0" />
+                  <span>{summary.wins14d} 吃鸡</span>
                 </Chip>
               )}
             </div>
-            <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
-              {chartMode === 'matches'
-                ? '金线：全队每日总对局 · 绿柱：战队同排开黑局'
-                : '每日至少参与 1 场有效对局的战队活跃人数变化'}
-            </p>
+
+            <Tabs
+              selectedKey={chartMode}
+              onSelectionChange={(k) => setChartMode(String(k) as 'matches' | 'players')}
+              className="w-fit shrink-0"
+            >
+              <Tabs.ListContainer className="w-fit border border-slate-900/[0.08] bg-slate-900/[0.04] dark:border-white/[0.07] dark:bg-white/[0.03]">
+                <Tabs.List className="w-fit bg-transparent p-0.5">
+                  <Tabs.Tab id="matches" className="whitespace-nowrap px-2.5 py-1 text-[11.5px]">
+                    对局/开黑
+                    <Tabs.Indicator />
+                  </Tabs.Tab>
+                  <Tabs.Tab id="players" className="whitespace-nowrap px-2.5 py-1 text-[11.5px]">
+                    活跃人数
+                    <Tabs.Indicator />
+                  </Tabs.Tab>
+                </Tabs.List>
+              </Tabs.ListContainer>
+            </Tabs>
           </div>
 
-          <Tabs
-            selectedKey={chartMode}
-            onSelectionChange={(k) => setChartMode(String(k) as 'matches' | 'players')}
-            className="w-fit shrink-0"
-          >
-            <Tabs.ListContainer className="w-fit border border-slate-900/[0.08] bg-slate-900/[0.04] dark:border-white/[0.07] dark:bg-white/[0.03]">
-              <Tabs.List className="w-fit bg-transparent p-0.5 text-xs">
-                <Tabs.Tab id="matches" className="whitespace-nowrap px-2.5 py-1 text-xs">
-                  对局/开黑
-                  <Tabs.Indicator />
-                </Tabs.Tab>
-                <Tabs.Tab id="players" className="whitespace-nowrap px-2.5 py-1 text-xs">
-                  活跃人数
-                  <Tabs.Indicator />
-                </Tabs.Tab>
-              </Tabs.List>
-            </Tabs.ListContainer>
-          </Tabs>
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400">
+            {chartMode === 'matches' ? (
+              <>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-0.5 w-3 rounded-full bg-amber-600 dark:bg-amber-400" />
+                  全队每日总对局
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2 w-2 rounded-[2px] bg-emerald-600 dark:bg-emerald-500" />
+                  战队同排开黑局
+                </span>
+              </>
+            ) : (
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-0.5 w-3 rounded-full bg-sky-600 dark:bg-sky-400" />
+                每日至少参与 1 场有效对局的战队活跃人数变化
+              </span>
+            )}
+          </div>
         </div>
 
         <div className="mt-3 h-[168px] w-full">

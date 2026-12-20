@@ -193,20 +193,20 @@ export function MemberAdminQuickActions({
 
         <Popover.Content
           placement="bottom end"
-          offset={6}
-          className="w-80 rounded-2xl border border-slate-900/10 bg-overlay p-0 shadow-2xl dark:border-white/12"
+          offset={8}
+          className="w-84 rounded-2xl border border-slate-900/10 bg-overlay p-0 shadow-2xl dark:border-white/12"
         >
-          <Popover.Dialog className="space-y-3 p-4 outline-none">
-            <div className="flex items-center justify-between gap-2 border-b border-slate-900/[0.08] pb-2.5 dark:border-white/[0.07]">
-              <Popover.Heading className="flex min-w-0 items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-slate-100">
+          <Popover.Dialog className="space-y-4 p-5 outline-none">
+            <div className="flex items-center justify-between gap-2 border-b border-slate-900/[0.08] pb-3 dark:border-white/[0.08]">
+              <Popover.Heading className="flex min-w-0 items-center gap-2 text-xs font-bold text-slate-900 dark:text-slate-100">
                 <Shield className="h-3.5 w-3.5 shrink-0 text-amber-500 dark:text-amber-400" />
                 <span className="truncate">{member.currentName}</span>
               </Popover.Heading>
               <span className="shrink-0 text-[10.5px] text-slate-500 dark:text-slate-400">仅管理员可见</span>
             </div>
 
-            <div className="space-y-2.5">
-              <div className="space-y-1">
+            <div className="space-y-3.5">
+              <div className="space-y-1.5">
                 <Label className="text-xs text-slate-500 dark:text-slate-400">群昵称 / 备注</Label>
                 <Input
                   value={nickname}
@@ -216,7 +216,7 @@ export function MemberAdminQuickActions({
                 />
               </div>
 
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 <Label className="text-xs text-slate-500 dark:text-slate-400">队内角色</Label>
                 <Select
                   aria-label="队内角色"
@@ -245,7 +245,7 @@ export function MemberAdminQuickActions({
               </div>
 
               <div
-                className={`rounded-xl border p-3 transition-colors space-y-2.5 ${
+                className={`space-y-3 rounded-xl border p-3.5 transition-colors ${
                   isExempt
                     ? 'border-amber-500/40 bg-amber-500/[0.08] dark:border-amber-400/35 dark:bg-amber-400/[0.07]'
                     : 'border-dashed border-slate-400/50 bg-slate-900/[0.02] hover:border-slate-500/60 dark:border-slate-500/35 dark:bg-white/[0.02] dark:hover:border-white/16'
@@ -257,7 +257,7 @@ export function MemberAdminQuickActions({
                   onChange={setIsExempt}
                   className="w-full"
                 >
-                  <Switch.Content className="flex w-full items-center justify-between gap-2.5">
+                  <Switch.Content className="flex w-full items-center justify-between gap-3">
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <Label className="text-xs font-semibold text-slate-900 dark:text-slate-100">
@@ -290,7 +290,7 @@ export function MemberAdminQuickActions({
                 </Switch>
 
                 {isExempt && (
-                  <div className="space-y-2 border-t border-slate-900/[0.08] pt-2.5 dark:border-white/[0.08]">
+                  <div className="space-y-2.5 border-t border-slate-900/[0.08] pt-3 dark:border-white/[0.08]">
                     <Input
                       value={exemptReason}
                       onChange={(e) => setExemptReason(e.target.value)}
@@ -308,7 +308,7 @@ export function MemberAdminQuickActions({
               </div>
             </div>
 
-            <div className="flex items-center justify-between gap-2 border-t border-slate-900/[0.08] pt-2.5 dark:border-white/[0.07]">
+            <div className="flex items-center justify-between gap-2.5 border-t border-slate-900/[0.08] pt-3.5 dark:border-white/[0.08]">
               <Button size="sm" variant="primary" onPress={handleSave} isDisabled={saving}>
                 {saving ? '保存中…' : '保存配置'}
               </Button>

@@ -43,13 +43,13 @@ export function AnalyticsPanel({
   ];
 
   return (
-    <div className="mt-4 space-y-4">
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+    <div className="mt-5 space-y-5">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* 14-day Detailed Dual-Axis Chart */}
-        <Card className="bento-surface rounded-2xl p-5 lg:col-span-7">
-          <div className="mb-3">
+        <Card className="bento-surface rounded-2xl p-5 sm:p-6 lg:col-span-7">
+          <div className="mb-4 space-y-1">
             <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">近 14 天活跃与战队开黑明细</h3>
-            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               对比每日总对局、同队开黑局与活跃人数变化
             </p>
           </div>
@@ -132,8 +132,8 @@ export function AnalyticsPanel({
         </Card>
 
         {/* Golden Squad Pairs */}
-        <Card className="bento-surface rounded-2xl p-5 lg:col-span-5">
-          <div className="mb-3 flex items-center gap-1.5 text-sm font-bold text-slate-900 dark:text-slate-100">
+        <Card className="bento-surface rounded-2xl p-5 sm:p-6 lg:col-span-5">
+          <div className="mb-4 flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
             <Flame className="h-4 w-4 text-amber-500 dark:text-amber-400" />
             <span>黄金开黑搭档榜（近 14 天）</span>
           </div>
@@ -143,7 +143,7 @@ export function AnalyticsPanel({
               暂未发现同队组排记录，完成对局同步后自动统计。
             </div>
           ) : (
-            <div className="space-y-2">
+            <div className="space-y-2.5">
               {squadPairs.slice(0, 7).map((p, idx) => (
                 <div
                   key={`${p.memberA}-${p.memberB}`}
@@ -179,12 +179,12 @@ export function AnalyticsPanel({
       </div>
 
       {/* Top Contributors Grid */}
-      <Card className="bento-surface rounded-2xl p-5">
-        <div className="mb-3">
+      <Card className="bento-surface rounded-2xl p-5 sm:p-6">
+        <div className="mb-4">
           <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">活跃贡献榜 Top 8（近 14 天）</h3>
         </div>
 
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {topContributors.map((m, idx) => (
             <button
               key={m.accountId}

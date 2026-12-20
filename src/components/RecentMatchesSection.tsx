@@ -144,9 +144,9 @@ export function RecentMatchesSection({
   const visible = expanded ? filtered : filtered.slice(0, 6);
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-3.5">
       {/* Header + Filter Pills */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-200">
           <Swords className="h-3.5 w-3.5 text-amber-500 dark:text-amber-400" />
           <span>近期有效对局明细</span>
@@ -188,7 +188,7 @@ export function RecentMatchesSection({
       ) : (
         <>
           {/* Recent Combat Form 4-Stat Strip */}
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
             <div className="rounded-xl border border-slate-900/[0.08] bg-white px-2.5 py-2 dark:border-white/[0.06] dark:bg-white/[0.025]">
               <div className="text-[10.5px] text-slate-500 dark:text-slate-400">场均伤害</div>
               <div className="font-mono-num mt-0.5 text-sm font-bold text-amber-600 dark:text-amber-300">
@@ -229,7 +229,7 @@ export function RecentMatchesSection({
               当前筛选条件下无匹配对局。
             </div>
           ) : (
-            <div className="space-y-2.5">
+            <div className="space-y-3">
               {visible.map((r) => {
                 const isWin = r.won;
                 const isTop10 = !isWin && r.winPlace > 0 && r.winPlace <= 10;
@@ -275,7 +275,7 @@ export function RecentMatchesSection({
                       type="button"
                       aria-expanded={isCardOpen}
                       onClick={() => toggleMatchRoster(r.matchId)}
-                      className="group block w-full cursor-pointer p-3 text-left focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-amber-500/60 dark:focus-visible:ring-amber-400/60"
+                      className="group block w-full cursor-pointer p-3.5 text-left focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-amber-500/60 dark:focus-visible:ring-amber-400/60"
                     >
                       {/* Top row: Rank + Map + Mode + Type + Time + Expand Cue */}
                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -421,7 +421,7 @@ export function RecentMatchesSection({
 
                     {/* Expanded Team / Squad Telemetry Panel */}
                     {isCardOpen && (
-                      <div className="border-t border-slate-900/[0.08] bg-slate-900/[0.03] px-3 py-2.5 dark:border-white/[0.07] dark:bg-black/25">
+                      <div className="border-t border-slate-900/[0.08] bg-slate-900/[0.03] px-3.5 py-3 dark:border-white/[0.07] dark:bg-black/25">
                         {isRosterLoading ? (
                           <div className="flex items-center justify-center gap-2 py-4 text-xs text-slate-500 dark:text-slate-400">
                             <Spinner size="sm" />

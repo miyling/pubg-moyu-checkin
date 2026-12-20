@@ -143,8 +143,8 @@ export function ClanFeedPanel({ events, onSelectMember }: ClanFeedPanelProps) {
   }, [events, filter]);
 
   return (
-    <div className="mt-4 space-y-4">
-      <div className="flex flex-wrap gap-1.5">
+    <div className="mt-5 space-y-4">
+      <div className="flex flex-wrap gap-2">
         {(
           [
             ['all', `全部动态 (${counts.total})`],
@@ -171,7 +171,7 @@ export function ClanFeedPanel({ events, onSelectMember }: ClanFeedPanelProps) {
           暂无该分类下的战队动态，完成同步后会自动记录吃鸡战报与成员变动事件。
         </div>
       ) : (
-        <div className="space-y-2.5">
+        <div className="space-y-3">
           {visible.map((ev) => {
             const st = EVENT_STYLE[ev.eventType] ?? EVENT_STYLE.renamed;
             const mapLabel = typeof ev.meta.mapLabel === 'string' ? ev.meta.mapLabel : '';
@@ -181,11 +181,11 @@ export function ClanFeedPanel({ events, onSelectMember }: ClanFeedPanelProps) {
               <div
                 key={ev.id}
                 onClick={() => ev.accountId && onSelectMember(ev.accountId)}
-                className={`flex flex-col gap-2 rounded-2xl border p-4 transition sm:flex-row sm:items-center sm:justify-between ${st.cardBorder} ${
+                className={`flex flex-col gap-2.5 rounded-2xl border p-4 transition sm:flex-row sm:items-center sm:justify-between ${st.cardBorder} ${
                   clickable ? 'cursor-pointer hover:border-amber-500/50 dark:hover:border-amber-400/40' : ''
                 }`}
               >
-                <div className="flex items-start gap-3 min-w-0">
+                <div className="flex items-start gap-3.5 min-w-0">
                   <div className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-slate-900/[0.08] bg-white/80 dark:border-white/[0.08] dark:bg-black/30">
                     <EventIcon type={ev.eventType} />
                   </div>

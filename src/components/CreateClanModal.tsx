@@ -119,49 +119,49 @@ export function CreateClanModal({
       onOpenChange={(open) => !open && !busy && onClose()}
       variant="blur"
     >
-      <Modal.Container size="md">
-        <Modal.Dialog className="border border-slate-900/10 bg-overlay shadow-2xl dark:border-white/12">
+      <Modal.Container size="lg">
+        <Modal.Dialog className="sm:max-w-[500px] border border-slate-900/10 bg-overlay shadow-2xl dark:border-white/12">
           <Modal.CloseTrigger />
           <form onSubmit={handleSubmit}>
-            <Modal.Header>
-              <div className="flex items-center gap-2">
-                <span className="grid h-8 w-8 place-items-center rounded-lg bg-amber-500/15 text-amber-600 dark:bg-amber-400/15 dark:text-amber-300">
-                  <ShieldPlus className="h-4 w-4" />
+            <Modal.Header className="border-b border-slate-900/[0.08] pb-4 dark:border-white/[0.08]">
+              <div className="flex items-start gap-3">
+                <span className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-amber-500/15 text-amber-600 dark:bg-amber-400/15 dark:text-amber-300">
+                  <ShieldPlus className="h-4.5 w-4.5" />
                 </span>
-                <div>
-                  <Modal.Heading className="text-base font-bold text-slate-900 dark:text-slate-50">
+                <div className="min-w-0 space-y-1">
+                  <Modal.Heading className="text-base font-bold leading-snug text-slate-900 dark:text-slate-50">
                     新增管理战队
                   </Modal.Heading>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
                     新战队拥有独立的成员名单、活跃阈值、动态流与直达分享链接
                   </p>
                 </div>
               </div>
             </Modal.Header>
 
-            <Modal.Body className="space-y-4">
+            <Modal.Body className="space-y-5">
               <Tabs
                 selectedKey={mode}
                 onSelectionChange={(k) => setMode(String(k) as CreateMode)}
               >
                 <Tabs.ListContainer className="w-full border border-slate-900/[0.08] bg-slate-900/[0.04] dark:border-white/[0.08] dark:bg-[#0c1017]">
                   <Tabs.List className="grid w-full grid-cols-3 bg-transparent p-1">
-                    <Tabs.Tab id="detect" className="py-1.5 text-xs">
+                    <Tabs.Tab id="detect" className="py-2 text-xs">
                       成员 ID 识别
                       <Tabs.Indicator />
                     </Tabs.Tab>
-                    <Tabs.Tab id="bind" className="py-1.5 text-xs">
+                    <Tabs.Tab id="bind" className="py-2 text-xs">
                       Clan ID 绑定
                       <Tabs.Indicator />
                     </Tabs.Tab>
-                    <Tabs.Tab id="manual" className="py-1.5 text-xs">
+                    <Tabs.Tab id="manual" className="py-2 text-xs">
                       手动新建
                       <Tabs.Indicator />
                     </Tabs.Tab>
                   </Tabs.List>
                 </Tabs.ListContainer>
 
-                <Tabs.Panel id="detect" className="mt-3 space-y-3 p-0">
+                <Tabs.Panel id="detect" className="mt-4 space-y-3.5 p-0">
                   <div className="space-y-1.5">
                     <Label className="text-xs font-medium text-slate-700 dark:text-slate-200">
                       任意一位在队成员的游戏 ID（推荐）
@@ -179,7 +179,7 @@ export function CreateClanModal({
                     isSelected={addPlayerToRoster}
                     onChange={setAddPlayerToRoster}
                   >
-                    <Checkbox.Content className="gap-2 text-xs text-slate-600 dark:text-slate-300">
+                    <Checkbox.Content className="gap-2.5 text-xs text-slate-600 dark:text-slate-300">
                       <Checkbox.Control>
                         <Checkbox.Indicator />
                       </Checkbox.Control>
@@ -188,7 +188,7 @@ export function CreateClanModal({
                   </Checkbox>
                 </Tabs.Panel>
 
-                <Tabs.Panel id="bind" className="mt-3 space-y-3 p-0">
+                <Tabs.Panel id="bind" className="mt-4 space-y-3.5 p-0">
                   <div className="space-y-1.5">
                     <Label className="text-xs font-medium text-slate-700 dark:text-slate-200">
                       PUBG 官方 Clan ID
@@ -203,8 +203,8 @@ export function CreateClanModal({
                   </div>
                 </Tabs.Panel>
 
-                <Tabs.Panel id="manual" className="mt-3 space-y-3 p-0">
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <Tabs.Panel id="manual" className="mt-4 space-y-3.5 p-0">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                     <div className="space-y-1.5 sm:col-span-2">
                       <Label className="text-xs font-medium text-slate-700 dark:text-slate-200">战队名称</Label>
                       <Input
@@ -224,14 +224,14 @@ export function CreateClanModal({
                       />
                     </div>
                   </div>
-                  <p className="text-[11.5px] text-slate-500 dark:text-slate-400">
+                  <p className="text-[11.5px] leading-relaxed text-slate-500 dark:text-slate-400">
                     先创建空战队后，随时可在后台补绑官方 Clan ID 或直接导入成员。
                   </p>
                 </Tabs.Panel>
               </Tabs>
 
               {/* Shared optional platform & shareable URL slug */}
-              <div className="grid grid-cols-1 gap-3 border-t border-slate-900/[0.08] pt-3 dark:border-white/[0.07] sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-4 border-t border-slate-900/[0.08] pt-5 dark:border-white/[0.08] sm:grid-cols-2">
                 <div className="space-y-1.5">
                   <Label className="text-xs text-slate-500 dark:text-slate-400">游戏平台分片</Label>
                   <Select
@@ -271,7 +271,7 @@ export function CreateClanModal({
               </div>
             </Modal.Body>
 
-            <Modal.Footer className="gap-2">
+            <Modal.Footer className="border-t border-slate-900/[0.08] pt-4 dark:border-white/[0.08]">
               <Button variant="secondary" size="sm" onPress={onClose} isDisabled={busy}>
                 取消
               </Button>

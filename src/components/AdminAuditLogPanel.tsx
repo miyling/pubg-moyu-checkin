@@ -385,7 +385,7 @@ export function AdminAuditLogPanel({
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   return (
-    <Card className="bento-surface rounded-2xl p-5 space-y-4">
+    <Card className="bento-surface space-y-5 rounded-2xl p-5 sm:p-6">
       {/* Header Row */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
@@ -462,7 +462,7 @@ export function AdminAuditLogPanel({
       </div>
 
       {/* Category Filter Pills */}
-      <div className="flex flex-wrap gap-1.5">
+      <div className="flex flex-wrap gap-2">
         {(
           [
             ['all', '全部'],
@@ -548,7 +548,7 @@ export function AdminAuditLogPanel({
           当前筛选条件下暂无管理员操作记录。
         </div>
       ) : (
-        <div className="space-y-2">
+        <div className="space-y-2.5">
           {items.map((item) => {
             const catMeta = CATEGORY_META[item.category] ?? CATEGORY_META.clan;
             const actionLabel = ACTION_LABELS[item.action] ?? item.action;
@@ -578,7 +578,7 @@ export function AdminAuditLogPanel({
                 key={item.id}
                 className={`rounded-xl border transition-colors ${rowBorderClass}`}
               >
-                <div className="flex flex-col gap-2.5 px-3.5 py-3 sm:flex-row sm:items-start sm:justify-between">
+                <div className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-start sm:justify-between">
                   <div className="flex items-start gap-3 min-w-0 flex-1">
                     <div className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-slate-900/[0.08] bg-white/90 dark:border-white/[0.08] dark:bg-black/30">
                       <AuditIcon item={item} />
@@ -790,7 +790,7 @@ export function AdminAuditLogPanel({
 
       {/* Pagination Footer */}
       {total > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-900/[0.08] pt-3 dark:border-white/[0.07]">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-slate-900/[0.08] pt-4 dark:border-white/[0.08]">
           <span className="font-mono-num text-xs text-slate-500 dark:text-slate-400">
             显示第 {pageStart}–{pageEnd} 条，共 {total} 条（第 {currentPage} / {totalPages} 页）
           </span>
