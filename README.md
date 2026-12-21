@@ -40,6 +40,16 @@
       <p align="center"><sub><b>近期对局展开 · 单局同队全员详细战绩与 MVP</b></sub></p>
     </td>
     <td width="50%">
+      <img src="docs/screenshots/analytics-trends.jpg" alt="近 14 天活跃明细、黄金开黑搭档榜与贡献 Top 8" width="100%" />
+      <p align="center"><sub><b>开黑与趋势 · 近 14 天活跃明细、黄金搭档榜与贡献 Top 8</b></sub></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <img src="docs/screenshots/admin-sync.jpg" alt="数据同步日志、批量导入、车队队友发现与战队阈值配置" width="100%" />
+      <p align="center"><sub><b>数据同步与配置 · 增量同步日志、未录入队友发现与私密保护</b></sub></p>
+    </td>
+    <td width="50%">
       <img src="docs/screenshots/admin-audit.jpg" alt="管理员操作审计日志与字段变更对比" width="100%" />
       <p align="center"><sub><b>管理员操作日志 · 字段变更前后 Diff 与 CSV/JSON 导出</b></sub></p>
     </td>
