@@ -50,6 +50,7 @@ export interface ClanConfigDTO {
   scoreMatchWeight: number;
   scoreHourWeight: number;
   scoreSquadBonus: number;
+  showFunBoard: boolean;
   rateLimitLimit: number;
   rateLimitRemaining: number | null;
   rateLimitReset: number | null;
@@ -373,7 +374,9 @@ export type AdminAuditAction =
   | 'discovered.check'
   | 'discovered.adopt'
   | 'discovered.dismiss'
-  | 'sync.trigger';
+  | 'sync.trigger'
+  | 'markers.sync'
+  | 'markers.config';
 
 export interface AdminAuditChangeItem {
   field: string;
@@ -412,4 +415,136 @@ export interface AdminAuditLogListResponse {
   offset: number;
   hasMore: boolean;
   categoryCounts: Record<AdminAuditCategory | 'all', number>;
+}
+
+export type AnalyticsRange = '14d' | '30d' | '90d' | 'all';
+
+export interface ScheduleHeatCellDTO {
+  dayOfWeek: number; // 0 = Monday ... 6 = Sunday (UTC+8)
+  hour: number; // 0..23 (UTC+8)
+  matches: number;
+  playerMatches: number;
+}
+
+export interface PeakScheduleSummaryDTO {
+  dayOfWeek: number;
+  dayLabel: string;
+  startHour: number;
+  endHour: number;
+  matches: number;
+  label: string;
+}
+
+export interface MapStatDTO {
+  mapId: string;
+  mapLabel: string;
+  matches: number;
+  squadMatches: number;
+  wins: number;
+  winRate: number;
+  sharePct: number;
+}
+
+export interface AnalyticsContributorDTO {
+  accountId: string;
+  currentName: string;
+  nickname: string;
+  matches: number;
+  squadMatches: number;
+  wins: number;
+  hours: number;
+  score: ScoreBreakdown;
+}
+
+export type FunAwardKey =
+  | 'medic'
+  | 'sniper'
+  | 'social'
+  | 'night_owl'
+  | 'wingman'
+  | 'lucky_chicken'
+  | 'marathon'
+  | 'attendance';
+
+export interface FunAwardEntryDTO {
+  accountId: string;
+  currentName: string;
+  nickname: string;
+  value: number;
+  formattedValue: string;
+  detail: string;
+}
+
+export interface FunAwardCategoryDTO {
+  key: FunAwardKey;
+  title: string;
+  subtitle: string;
+  metricLabel: string;
+  entries: FunAwardEntryDTO[];
+}
+
+export interface ClanAnalyticsPayload {
+  clanId: number;
+  clanSlug: string;
+  range: AnalyticsRange;
+  rangeLabel: string;
+  dateFrom: string | null;
+  dateTo: string;
+  bucketMode: 'day' | 'week';
+  totalValidMatches: number;
+  totalSquadMatches: number;
+  totalWins: number;
+  activeMembersInRange: number;
+  dailyTrend: DailyTrendPoint[];
+  squadPairs: SquadPairDTO[];
+  topContributors: AnalyticsContributorDTO[];
+  scheduleHeatmap: ScheduleHeatCellDTO[];
+  peakSchedule: PeakScheduleSummaryDTO | null;
+  mapStats: MapStatDTO[];
+  funBoardEnabled: boolean;
+  funBoard: FunAwardCategoryDTO[];
+}
+
+export type TacticalMarkerSourceMode = 'builtin' | 'upstream' | 'custom_url';
+
+export interface TacticalMapMarkersPayload {
+  markers: Record<string, Array<{
+    id: string;
+    type: string;
+    x: number;
+    y: number;
+    label: string;
+    tip?: string;
+    chance?: number;
+  }>>;
+  totalCount: number;
+  sourceMode: TacticalMarkerSourceMode;
+  sourceSummary: string;
+  lastSyncedAt: string | null;
+  lastCheckedAt: string | null;
+  isCached: boolean;
+}
+
+export interface AdminTacticalMapSyncStatusDTO {
+  autoSyncEnabled: boolean;
+  syncIntervalHours: number;
+  customSourceUrl: string;
+  sourceMode: TacticalMarkerSourceMode;
+  sourceSummary: string;
+  contentHash: string;
+  markerCount: number;
+  isCached: boolean;
+  lastCheckedAt: string | null;
+  lastSyncedAt: string | null;
+  lastStatus: 'builtin' | 'updated' | 'unchanged' | 'error';
+  lastMessage: string;
+}
+
+export interface AdminTacticalMapSyncResultDTO {
+  ok: boolean;
+  status: 'updated' | 'unchanged' | 'skipped' | 'error';
+  changed: boolean;
+  markerCount: number;
+  message: string;
+  state: AdminTacticalMapSyncStatusDTO;
 }

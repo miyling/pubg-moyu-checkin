@@ -1,0 +1,93 @@
+name: Sync Tactical Maps
+
+on:
+  schedule:
+    # Every Sunday 20:00 UTC (Monday 04:00 UTC+8)
+    - cron: '0 20 * * 0'
+  workflow_dispatch:
+    inputs:
+      sync_images:
+        description: 'Check official pubg/api-assets High_Res base maps and rebuild changed WebP files'
+        type: boolean
+        required: false
+        default: true
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  sync:
+    name: Sync Tactical Map Markers & Base Maps
+    runs-on: ubuntu-latest
+    concurrency:
+      group: sync-tactical-maps
+      cancel-in-progress: true
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install cwebp (when image sync is enabled)
+        if: ${{ github.event_name == 'schedule' || inputs.sync_images }}
+        run: sudo apt-get update && sudo apt-get install -y webp
+
+      - name: Run tactical map sync script
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ inputs.sync_images }}" = "true" ]; then
+            node scripts/sync-tactical-maps.mjs --markers --images --summary-file=/tmp/map-sync-summary.md
+          else
+            node scripts/sync-tactical-maps.mjs --markers --summary-file=/tmp/map-sync-summary.md
+          fi
+
+      - name: Check for dataset or asset changes
+        id: diff
+        run: |
+          if [ -n "$(git status --porcelain shared/tactical-map-markers.ts public/maps)" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "No tactical map marker or base map changes detected."
+          fi
+
+      - name: Validate synced data with tests & typecheck
+        if: steps.diff.outputs.changed == 'true'
+        run: |
+          pnpm test
+          pnpm typecheck
+
+      - name: Create or update pull request
+        if: steps.diff.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          BRANCH="chore/sync-tactical-maps"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$BRANCH"
+          git add shared/tactical-map-markers.ts public/maps
+          git commit -m "chore(maps): sync tactical map markers and assets"
+          git push origin "$BRANCH" --force-with-lease
+
+          TITLE="chore(maps): 自动同步战术地图点位与底图资源"
+          EXISTING_PR=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // ""')
+          if [ -n "$EXISTING_PR" ]; then
+            gh pr edit "$EXISTING_PR" --title "$TITLE" --body-file /tmp/map-sync-summary.md
+          else
+            gh pr create --base main --head "$BRANCH" --title "$TITLE" --body-file /tmp/map-sync-summary.md
+          fi

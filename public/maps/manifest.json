@@ -1,0 +1,86 @@
+{
+  "updatedAt": "2026-12-21T17:48:59.235Z",
+  "maps": {
+    "erangel": {
+      "file": "erangel.webp",
+      "upstreamFile": "Erangel_Main_High_Res.png",
+      "upstreamSha": "97fcf2fe6c448a36ee24d93da499896b898addb9",
+      "bytes": 585240,
+      "width": 2048,
+      "height": 2048,
+      "syncedAt": "2026-12-21T17:48:59.234Z"
+    },
+    "miramar": {
+      "file": "miramar.webp",
+      "upstreamFile": "Miramar_Main_High_Res.png",
+      "upstreamSha": "5ccf8bfa4928df5a00c59d75b36b48de5b03a278",
+      "bytes": 952942,
+      "width": 2048,
+      "height": 2048,
+      "syncedAt": "2026-12-21T17:48:59.235Z"
+    },
+    "taego": {
+      "file": "taego.webp",
+      "upstreamFile": "Taego_Main_High_Res.png",
+      "upstreamSha": "f92dceec3cf762929292624ae16be1c89385651b",
+      "bytes": 672440,
+      "width": 2048,
+      "height": 2048,
+      "syncedAt": "2026-12-21T17:48:59.235Z"
+    },
+    "vikendi": {
+      "file": "vikendi.webp",
+      "upstreamFile": "Vikendi_Main_High_Res.png",
+      "upstreamSha": "ee5f21f8049d20229f88fc4f567eefb314b663e9",
+      "bytes": 806584,
+      "width": 2048,
+      "height": 2048,
+      "syncedAt": "2026-12-21T17:48:59.235Z"
+    },
+    "deston": {
+      "file": "deston.webp",
+      "upstreamFile": "Deston_Main_High_Res.png",
+      "upstreamSha": "e8dbe70360731fdddbb359f27378a39da5e7474e",
+      "bytes": 736288,
+      "width": 2048,
+      "height": 2048,
+      "syncedAt": "2026-12-21T17:48:59.235Z"
+    },
+    "rondo": {
+      "file": "rondo.webp",
+      "upstreamFile": "Rondo_Main_High_Res.png",
+      "upstreamSha": "7dd1a0331c826384819c0809ddea0b73ecfdc307",
+      "bytes": 1063900,
+      "width": 2048,
+      "height": 2048,
+      "syncedAt": "2026-12-21T17:48:59.235Z"
+    },
+    "sanhok": {
+      "file": "sanhok.webp",
+      "upstreamFile": "Sanhok_Main_High_Res.png",
+      "upstreamSha": "f227b0cfbff1a8b933c43f8ad561e0c010f1c649",
+      "bytes": 458660,
+      "width": 2048,
+      "height": 2048,
+      "syncedAt": "2026-12-21T17:48:59.235Z"
+    },
+    "paramo": {
+      "file": "paramo.webp",
+      "upstreamFile": "Paramo_Main_High_Res.png",
+      "upstreamSha": "06895f8744df087f96f1a7f7269585150cba44e9",
+      "bytes": 450276,
+      "width": 2048,
+      "height": 2048,
+      "syncedAt": "2026-12-21T17:48:59.235Z"
+    },
+    "karakin": {
+      "file": "karakin.webp",
+      "upstreamFile": "Karakin_Main_High_Res.png",
+      "upstreamSha": "2bb4a3f8c44de298b7590aec79121ff1d7a78457",
+      "bytes": 581954,
+      "width": 2048,
+      "height": 2048,
+      "syncedAt": "2026-12-21T17:48:59.235Z"
+    }
+  }
+}

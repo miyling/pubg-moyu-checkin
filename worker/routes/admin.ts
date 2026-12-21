@@ -30,6 +30,12 @@ import {
   PubgApiError,
 } from '../lib/pubg';
 import { runSyncStep, saveRateLimit } from '../lib/sync';
+import {
+  getAdminTacticalMapSyncStatus,
+  resetTacticalMapMarkersCache,
+  syncTacticalMapMarkers,
+  updateTacticalMapSyncConfig,
+} from '../lib/map-markers';
 import type { AppVars } from './auth';
 
 const ROLE_LABELS: Record<string, string> = {
@@ -813,6 +819,7 @@ adminRoutes.put('/config', async (c) => {
     scoreMatchWeight?: number;
     scoreHourWeight?: number;
     scoreSquadBonus?: number;
+    showFunBoard?: boolean;
   }>();
 
   const targetClan = await resolveClan(c.env.DB, c.req.query('clan') ?? body.managedClanId);
@@ -830,14 +837,28 @@ adminRoutes.put('/config', async (c) => {
   const matchW = Math.max(0, Math.min(50, Number(body.scoreMatchWeight ?? 4)));
   const hourW = Math.max(0, Math.min(50, Number(body.scoreHourWeight ?? 6)));
   const squadW = Math.max(0, Math.min(50, Number(body.scoreSquadBonus ?? 3)));
+  const prevShowFunBoard = Boolean(targetClan.show_fun_board ?? 1);
+  const showFunBoard =
+    typeof body.showFunBoard === 'boolean' ? body.showFunBoard : prevShowFunBoard;
 
   await c.env.DB.prepare(
     `UPDATE clans
      SET active_days_threshold = ?, warning_days_threshold = ?, critical_days_threshold = ?,
-         score_match_weight = ?, score_hour_weight = ?, score_squad_bonus = ?, updated_at = ?
+         score_match_weight = ?, score_hour_weight = ?, score_squad_bonus = ?,
+         show_fun_board = ?, updated_at = ?
      WHERE id = ?`
   )
-    .bind(active, warning, critical, matchW, hourW, squadW, new Date().toISOString(), targetClan.id)
+    .bind(
+      active,
+      warning,
+      critical,
+      matchW,
+      hourW,
+      squadW,
+      showFunBoard ? 1 : 0,
+      new Date().toISOString(),
+      targetClan.id
+    )
     .run();
 
   const changes = diffAuditFields([
@@ -877,6 +898,12 @@ adminRoutes.put('/config', async (c) => {
       before: targetClan.score_squad_bonus,
       after: squadW,
     },
+    {
+      field: 'showFunBoard',
+      label: '公开摸鱼趣味榜',
+      before: prevShowFunBoard,
+      after: showFunBoard,
+    },
   ]);
 
   await recordAdminAuditLog(c.env.DB, {
@@ -889,8 +916,8 @@ adminRoutes.put('/config', async (c) => {
     targetLabel: targetClan.clan_name,
     summary:
       changes.length > 0
-        ? `调整「${targetClan.clan_name}」阈值与权重（${changes.map((ch) => ch.label).join('、')}）`
-        : `保存「${targetClan.clan_name}」阈值与权重（无数值变化）`,
+        ? `调整「${targetClan.clan_name}」考勤与展示配置（${changes.map((ch) => ch.label).join('、')}）`
+        : `保存「${targetClan.clan_name}」考勤与展示配置（无数值变化）`,
     detail: { changes },
     requestHeaders: c.req.raw.headers,
   });
@@ -1720,4 +1747,117 @@ adminRoutes.get('/audit-logs/export', async (c) => {
       'Cache-Control': 'no-store',
     },
   });
+});
+
+// ============================================================
+// Global Tactical Map Markers Sync & Configuration
+// ============================================================
+
+adminRoutes.get('/tactical-maps/markers/status', async (c) => {
+  const state = await getAdminTacticalMapSyncStatus(c.env.DB);
+  return c.json(state);
+});
+
+adminRoutes.put('/tactical-maps/markers/config', async (c) => {
+  const body = await c.req
+    .json<{
+      autoSyncEnabled?: boolean;
+      syncIntervalHours?: number;
+      customSourceUrl?: string;
+    }>()
+    .catch(() => ({} as Record<string, undefined>));
+
+  try {
+    const { before, after } = await updateTacticalMapSyncConfig(c.env.DB, body);
+    const changes = diffAuditFields([
+      {
+        field: 'autoSyncEnabled',
+        label: '定时自动同步',
+        before: before.autoSyncEnabled,
+        after: after.autoSyncEnabled,
+      },
+      {
+        field: 'syncIntervalHours',
+        label: '同步间隔（小时）',
+        before: before.syncIntervalHours,
+        after: after.syncIntervalHours,
+      },
+      {
+        field: 'customSourceUrl',
+        label: '自定义数据源地址',
+        before: before.customSourceUrl || '默认 MIT 社区源',
+        after: after.customSourceUrl || '默认 MIT 社区源',
+      },
+    ]);
+
+    await recordAdminAuditLog(c.env.DB, {
+      managedClanId: null,
+      clanName: '全站',
+      category: 'config',
+      action: 'markers.config',
+      targetType: 'tactical_maps',
+      targetId: 'global',
+      targetLabel: '战术地图点位',
+      summary:
+        changes.length > 0
+          ? `更新战术地图点位同步设置（${changes.map((ch) => ch.label).join('、')}）`
+          : '保存战术地图点位同步设置（无变化）',
+      detail: { changes },
+      requestHeaders: c.req.raw.headers,
+    });
+
+    return c.json({ ok: true, state: after });
+  } catch (err) {
+    return c.json({ error: err instanceof Error ? err.message : '保存点位同步设置失败' }, 400);
+  }
+});
+
+adminRoutes.post('/tactical-maps/markers/sync', async (c) => {
+  const result = await syncTacticalMapMarkers(c.env.DB, {
+    trigger: 'manual',
+    force: true,
+  });
+
+  await recordAdminAuditLog(c.env.DB, {
+    managedClanId: null,
+    clanName: '全站',
+    category: 'sync',
+    action: 'markers.sync',
+    status: result.ok ? 'success' : 'failed',
+    targetType: 'tactical_maps',
+    targetId: 'global',
+    targetLabel: '战术地图点位',
+    summary: result.message,
+    detail: {
+      meta: {
+        status: result.status,
+        changed: result.changed,
+        markerCount: result.markerCount,
+        sourceMode: result.state.sourceMode,
+        sourceSummary: result.state.sourceSummary,
+      },
+      ...(result.ok ? {} : { error: result.message }),
+    },
+    requestHeaders: c.req.raw.headers,
+  });
+
+  return c.json(result, result.ok ? 200 : 502);
+});
+
+adminRoutes.post('/tactical-maps/markers/reset', async (c) => {
+  const state = await resetTacticalMapMarkersCache(c.env.DB);
+  await recordAdminAuditLog(c.env.DB, {
+    managedClanId: null,
+    clanName: '全站',
+    category: 'sync',
+    action: 'markers.sync',
+    status: 'success',
+    targetType: 'tactical_maps',
+    targetId: 'global',
+    targetLabel: '战术地图点位',
+    summary: `已重置战术地图点位缓存，恢复为内置静态点位包（${state.markerCount} 个）`,
+    detail: { meta: { resetToBuiltin: true, markerCount: state.markerCount } },
+    requestHeaders: c.req.raw.headers,
+  });
+  return c.json({ ok: true, state });
 });

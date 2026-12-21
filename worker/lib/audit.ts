@@ -49,6 +49,8 @@ export const ACTION_LABELS: Record<AdminAuditAction, string> = {
   'discovered.adopt': '采纳发现队友',
   'discovered.dismiss': '忽略疑似队友',
   'sync.trigger': '手动触发同步',
+  'markers.sync': '同步战术地图点位',
+  'markers.config': '调整地图点位同步设置',
 };
 
 export const STATUS_LABELS: Record<AdminAuditStatus, string> = {

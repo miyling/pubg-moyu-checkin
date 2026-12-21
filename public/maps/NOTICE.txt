@@ -1,0 +1,21 @@
+PUBG Tactical Map Assets & Marker Data Attributions
+
+1. Official PUBG Base Maps (*.webp)
+   Source: https://github.com/pubg/api-assets (Assets/Maps/*_Main_High_Res.png)
+   Downsampled to 2048x2048 WebP for fast, offline-safe loading in both Docker and Cloudflare Workers deployments.
+   PUBG, PLAYERUNKNOWN'S BATTLEGROUNDS and all related logos/imagery are trademarks of KRAFTON, Inc. / PUBG Corporation.
+
+2. Secret Room, Security Room, Bear Cave & Tunnel Coordinates
+   Adapted from MIT-licensed community datasets:
+   - molnard-labs/LootLizard (https://github.com/molnard-labs/LootLizard)
+   - adzpm/pubg-map (https://github.com/adzpm/pubg-map)
+
+3. Fixed & Random Vehicle Spawns, Boats & Gliders (with game-file spawn odds)
+   Adapted from MIT-licensed community dataset:
+   - adzpm/pubg-map (https://github.com/adzpm/pubg-map)
+
+4. Vikendi Polar Lab Coordinates
+   Adapted from MIT-licensed community dataset:
+   - SUONSUN9527/pubg-buddy (https://github.com/SUONSUN9527/pubg-buddy)
+
+Note: Game balance updates may move individual spawns or rooms over time; markers are provided as tactical reference.

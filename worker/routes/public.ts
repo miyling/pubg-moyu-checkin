@@ -16,7 +16,15 @@ import type {
 } from '../../shared/types';
 import type { WorkerEnv } from '../env';
 import { getApiState, listClansWithCounts, resolveClan } from '../lib/clans';
+import {
+  buildClanAnalytics,
+  getAnalyticsCutoffIso,
+  parseAnalyticsRange,
+  type AnalyticsMatchRow,
+  type AnalyticsMemberRef,
+} from '../lib/analytics';
 import { getMapLabel, getRecentShanghaiDates } from '../lib/maps';
+import { getPublicTacticalMarkersPayload } from '../lib/map-markers';
 import {
   classifyActivityStatus,
   computeContributionScore,
@@ -189,6 +197,7 @@ publicRoutes.get('/dashboard', async (c) => {
     scoreMatchWeight: clan.score_match_weight ?? 4,
     scoreHourWeight: clan.score_hour_weight ?? 6,
     scoreSquadBonus: clan.score_squad_bonus ?? 3,
+    showFunBoard: Boolean(clan.show_fun_board ?? 1),
     rateLimitLimit: apiState.rate_limit_limit ?? 10,
     rateLimitRemaining: apiState.rate_limit_remaining ?? null,
     rateLimitReset: apiState.rate_limit_reset ?? null,
@@ -775,4 +784,77 @@ publicRoutes.get('/events', async (c) => {
   return c.json({
     events: (res.results ?? []).map(mapEventRow),
   });
+});
+
+publicRoutes.get('/analytics', async (c) => {
+  const db = c.env.DB;
+  const clan = await resolveClan(db, c.req.query('clan'));
+  if (!clan) {
+    return c.json({ error: '未找到指定战队' }, 404);
+  }
+
+  const range = parseAnalyticsRange(c.req.query('range'));
+  const nowMs = Date.now();
+  const cutoffIso = getAnalyticsCutoffIso(range, nowMs);
+
+  const memberStmt = db
+    .prepare(
+      'SELECT account_id, current_name, nickname FROM members WHERE managed_clan_id = ? ORDER BY current_name ASC'
+    )
+    .bind(clan.id);
+
+  const matchStmt = cutoffIso
+    ? db
+        .prepare(
+          `SELECT mm.match_id, mm.account_id, mm.match_created_at, mm.match_date,
+                  mm.game_mode, mm.match_type, mm.map_name, mm.roster_id,
+                  mm.time_survived, mm.kills, mm.assists, mm.damage_dealt,
+                  mm.win_place, mm.won,
+                  COALESCE(mrm.revives, 0) AS revives,
+                  COALESCE(mrm.longest_kill, 0) AS longest_kill
+           FROM member_matches mm
+           INNER JOIN members m
+             ON m.account_id = mm.account_id AND m.managed_clan_id = ?
+           LEFT JOIN match_roster_members mrm
+             ON mrm.match_id = mm.match_id AND mrm.account_id = mm.account_id
+           WHERE mm.is_valid_activity = 1 AND mm.match_created_at >= ?`
+        )
+        .bind(clan.id, cutoffIso)
+    : db
+        .prepare(
+          `SELECT mm.match_id, mm.account_id, mm.match_created_at, mm.match_date,
+                  mm.game_mode, mm.match_type, mm.map_name, mm.roster_id,
+                  mm.time_survived, mm.kills, mm.assists, mm.damage_dealt,
+                  mm.win_place, mm.won,
+                  COALESCE(mrm.revives, 0) AS revives,
+                  COALESCE(mrm.longest_kill, 0) AS longest_kill
+           FROM member_matches mm
+           INNER JOIN members m
+             ON m.account_id = mm.account_id AND m.managed_clan_id = ?
+           LEFT JOIN match_roster_members mrm
+             ON mrm.match_id = mm.match_id AND mrm.account_id = mm.account_id
+           WHERE mm.is_valid_activity = 1`
+        )
+        .bind(clan.id);
+
+  const [membersRes, matchesRes] = await Promise.all([
+    memberStmt.all<AnalyticsMemberRef>(),
+    matchStmt.all<AnalyticsMatchRow>(),
+  ]);
+
+  const payload = buildClanAnalytics({
+    clan,
+    members: membersRes.results ?? [],
+    rows: matchesRes.results ?? [],
+    range,
+    nowMs,
+  });
+
+  return c.json(payload);
+});
+
+publicRoutes.get('/tactical-maps/markers', async (c) => {
+  const payload = await getPublicTacticalMarkersPayload(c.env.DB);
+  c.header('Cache-Control', 'public, max-age=300');
+  return c.json(payload);
 });

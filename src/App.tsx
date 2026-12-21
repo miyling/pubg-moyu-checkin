@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Chip, Tabs, toast } from '@heroui/react';
-import { BarChart3, BellRing, Lock, Settings, Users } from 'lucide-react';
+import { BarChart3, BellRing, Compass, Lock, Settings, Users } from 'lucide-react';
+import type { TacticalMapSlug } from '../shared/tactical-maps';
 import type { ClanListItemDTO, DashboardPayload } from '../shared/types';
 import { api, ApiError } from './api/client';
 import { AdminCenter } from './components/AdminCenter';
@@ -14,8 +15,9 @@ import { MemberDetailDrawer } from './components/MemberDetailDrawer';
 import { MemberRoster, type SortKey } from './components/MemberRoster';
 import { PurgeExportModal } from './components/PurgeExportModal';
 import { TacticalLoader } from './components/TacticalLoader';
+import { TacticalMapPanel } from './components/TacticalMapPanel';
 
-type MainTab = 'roster' | 'feed' | 'analytics' | 'admin';
+type MainTab = 'roster' | 'feed' | 'analytics' | 'maps' | 'admin';
 
 function readClanKeyFromLocation(): string {
   const url = new URL(window.location.href);
@@ -58,6 +60,7 @@ export default function App() {
   const [loadError, setLoadError] = useState('');
 
   const [activeTab, setActiveTab] = useState<MainTab>('roster');
+  const [selectedTacticalMap, setSelectedTacticalMap] = useState<TacticalMapSlug>('erangel');
   const [filterStatus, setFilterStatus] = useState<QuickFilterKey>('all');
   const [search, setSearch] = useState('');
   const [sortBy, setSortBy] = useState<SortKey>('inactive_desc');
@@ -285,6 +288,12 @@ export default function App() {
                     <Tabs.Indicator />
                   </Tabs.Tab>
 
+                  <Tabs.Tab id="maps" className="gap-1.5 whitespace-nowrap px-4 py-2 text-xs sm:text-sm">
+                    <Compass className="h-4 w-4 shrink-0" />
+                    <span>战术地图</span>
+                    <Tabs.Indicator />
+                  </Tabs.Tab>
+
                   <Tabs.Tab id="admin" className="gap-1.5 whitespace-nowrap px-4 py-2 text-xs sm:text-sm">
                     <Settings className="h-4 w-4 shrink-0" />
                     <span>战队配置与同步</span>
@@ -324,10 +333,29 @@ export default function App() {
 
               <Tabs.Panel id="analytics" className="p-0">
                 <AnalyticsPanel
+                  clanKey={activeClanSlug}
+                  config={data.config}
+                  isAdmin={data.isAdmin}
                   members={data.members}
                   dailyTrend={data.dailyTrend}
                   squadPairs={data.squadPairs}
+                  refreshSignal={auditSignal}
                   onSelectMember={setSelectedMemberId}
+                  onOpenTacticalMap={(slug) => {
+                    setSelectedTacticalMap(slug);
+                    setActiveTab('maps');
+                  }}
+                  onOpenAdmin={() => setActiveTab('admin')}
+                />
+              </Tabs.Panel>
+
+              <Tabs.Panel id="maps" className="p-0">
+                <TacticalMapPanel
+                  clanKey={activeClanSlug}
+                  clanId={data.config.id}
+                  clanName={data.config.clanName}
+                  selectedMap={selectedTacticalMap}
+                  onSelectMap={setSelectedTacticalMap}
                 />
               </Tabs.Panel>
 

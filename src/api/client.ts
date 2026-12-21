@@ -2,6 +2,10 @@ import type {
   AdminAuditCategory,
   AdminAuditLogListResponse,
   AdminAuditStatus,
+  AdminTacticalMapSyncResultDTO,
+  AdminTacticalMapSyncStatusDTO,
+  AnalyticsRange,
+  ClanAnalyticsPayload,
   ClanEventDTO,
   ClanListItemDTO,
   DashboardPayload,
@@ -11,6 +15,7 @@ import type {
   MemberSeasonStatsDTO,
   SyncRunDTO,
   SyncStepResult,
+  TacticalMapMarkersPayload,
 } from '../../shared/types';
 
 export class ApiError extends Error {
@@ -59,6 +64,12 @@ export const api = {
 
   getDashboard: (clan?: ClanKey) =>
     request<DashboardPayload>(withClanQuery('/api/dashboard', clan)),
+
+  getAnalytics: (range: AnalyticsRange = '14d', clan?: ClanKey) =>
+    request<ClanAnalyticsPayload>(withClanQuery('/api/analytics', clan, { range })),
+
+  getTacticalMapMarkers: () =>
+    request<TacticalMapMarkersPayload>('/api/tactical-maps/markers'),
 
   getMemberDetail: (accountId: string, clan?: ClanKey) =>
     request<MemberDetailDTO>(withClanQuery(`/api/members/${encodeURIComponent(accountId)}`, clan)),
@@ -188,6 +199,7 @@ export const api = {
       scoreMatchWeight: number;
       scoreHourWeight: number;
       scoreSquadBonus: number;
+      showFunBoard?: boolean;
     },
     clan?: ClanKey
   ) =>
@@ -330,4 +342,33 @@ export const api = {
       }
     );
   },
+
+  getTacticalMapSyncStatus: () =>
+    request<AdminTacticalMapSyncStatusDTO>('/api/admin/tactical-maps/markers/status'),
+
+  updateTacticalMapSyncConfig: (payload: {
+    autoSyncEnabled?: boolean;
+    syncIntervalHours?: number;
+    customSourceUrl?: string;
+  }) =>
+    request<{ ok: boolean; state: AdminTacticalMapSyncStatusDTO }>(
+      '/api/admin/tactical-maps/markers/config',
+      {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  triggerTacticalMapSync: () =>
+    request<AdminTacticalMapSyncResultDTO>('/api/admin/tactical-maps/markers/sync', {
+      method: 'POST',
+    }),
+
+  resetTacticalMapMarkers: () =>
+    request<{ ok: boolean; state: AdminTacticalMapSyncStatusDTO }>(
+      '/api/admin/tactical-maps/markers/reset',
+      {
+        method: 'POST',
+      }
+    ),
 };

@@ -8,6 +8,7 @@ import {
   ListBox,
   ProgressBar,
   Select,
+  Switch,
   TextArea,
   toast,
 } from '@heroui/react';
@@ -38,6 +39,7 @@ import type {
 import { api } from '../api/client';
 import { formatDateTime } from '../lib/format';
 import { AdminAuditLogPanel } from './AdminAuditLogPanel';
+import { AdminMapMarkersSyncCard } from './AdminMapMarkersSyncCard';
 import { ClanShield } from './ClanShield';
 
 interface AdminCenterProps {
@@ -114,6 +116,7 @@ export function AdminCenter({
   const [matchW, setMatchW] = useState(String(config.scoreMatchWeight));
   const [hourW, setHourW] = useState(String(config.scoreHourWeight));
   const [squadW, setSquadW] = useState(String(config.scoreSquadBonus));
+  const [showFunBoard, setShowFunBoard] = useState<boolean>(config.showFunBoard);
   const [savingCfg, setSavingCfg] = useState(false);
   const [auditRefreshTick, setAuditRefreshTick] = useState(0);
 
@@ -131,6 +134,7 @@ export function AdminCenter({
     setMatchW(String(config.scoreMatchWeight));
     setHourW(String(config.scoreHourWeight));
     setSquadW(String(config.scoreSquadBonus));
+    setShowFunBoard(config.showFunBoard);
     setImportSummary('');
     setConfirmDeleteId(null);
   }, [config]);
@@ -393,10 +397,11 @@ export function AdminCenter({
           scoreMatchWeight: Number(matchW) || 4,
           scoreHourWeight: Number(hourW) || 6,
           scoreSquadBonus: Number(squadW) || 3,
+          showFunBoard,
         },
         config.id
       );
-      toast.success(`已保存「${config.clanName}」的活跃阈值与贡献分权重`);
+      toast.success(`已保存「${config.clanName}」的考勤阈值与展示配置`);
       bumpAuditRefresh();
       await onDataChanged();
     } catch (err) {
@@ -1052,9 +1057,56 @@ export function AdminCenter({
                 fullWidth
               />
             </div>
-            <div className="col-span-2 pt-2 sm:col-span-3">
+            <div className="col-span-2 sm:col-span-3">
+              <div
+                className={`rounded-xl border px-4 py-3 transition-colors ${
+                  showFunBoard
+                    ? 'border-amber-500/35 bg-amber-500/[0.06] dark:border-amber-400/30 dark:bg-amber-400/[0.06]'
+                    : 'border-slate-900/10 bg-slate-900/[0.025] dark:border-white/[0.09] dark:bg-black/20'
+                }`}
+              >
+                <Switch
+                  size="md"
+                  isSelected={showFunBoard}
+                  onChange={setShowFunBoard}
+                  className="w-full"
+                >
+                  <Switch.Content className="flex w-full items-center justify-between gap-3">
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Label className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                          公开展示「摸鱼趣味榜」
+                        </Label>
+                        <span
+                          className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-medium ${
+                            showFunBoard
+                              ? 'border-amber-500/35 bg-amber-500/15 text-amber-800 dark:border-amber-400/35 dark:bg-amber-400/15 dark:text-amber-200'
+                              : 'border-slate-900/10 bg-slate-900/[0.05] text-slate-600 dark:border-white/10 dark:bg-white/[0.05] dark:text-slate-300'
+                          }`}
+                        >
+                          {showFunBoard ? '已对成员开放' : '已隐藏'}
+                        </span>
+                      </div>
+                      <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                        在「开黑与趋势」展示战地华佗、百步穿杨、深夜战神等轻松趣味称号（不展示 K/D 等战力内卷榜）
+                      </p>
+                    </div>
+                    <Switch.Control
+                      className={`shrink-0 ${
+                        showFunBoard
+                          ? 'shadow-[0_0_10px_rgba(245,176,20,0.28)]'
+                          : 'ring-1 ring-slate-900/15 dark:ring-white/14'
+                      }`}
+                    >
+                      <Switch.Thumb />
+                    </Switch.Control>
+                  </Switch.Content>
+                </Switch>
+              </div>
+            </div>
+            <div className="col-span-2 pt-1 sm:col-span-3">
               <Button type="submit" size="md" variant="primary" isDisabled={savingCfg}>
-                {savingCfg ? '保存中…' : '保存本战队阈值与权重'}
+                {savingCfg ? '保存中…' : '保存本战队配置'}
               </Button>
             </div>
           </form>
@@ -1106,7 +1158,10 @@ export function AdminCenter({
           )}
         </Card>
       </div>
-      {/* 4. ADMIN OPERATION AUDIT LOGS (READ-ONLY) */}
+      {/* 4. GLOBAL TACTICAL MAP MARKERS AUTO-SYNC */}
+      <AdminMapMarkersSyncCard onMutated={bumpAuditRefresh} />
+
+      {/* 5. ADMIN OPERATION AUDIT LOGS (READ-ONLY) */}
       <AdminAuditLogPanel
         config={config}
         clanCount={clans.length}

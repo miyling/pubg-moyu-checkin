@@ -17,6 +17,12 @@ export const PUBG_MAP_LABELS: Record<string, string> = {
   Italy_TDM_Main: '意大利广场',
 };
 
+export function normalizeCanonicalMapId(mapName: string): string {
+  const cleaned = String(mapName || '').trim();
+  if (cleaned === 'Erangel_Main') return 'Baltic_Main';
+  return cleaned || 'Unknown';
+}
+
 export function getMapLabel(mapName: string): string {
   return PUBG_MAP_LABELS[mapName] ?? (mapName || '未知地图');
 }
@@ -49,6 +55,22 @@ export function toShanghaiDateString(isoOrMs: string | number | Date): string {
   const ms = typeof isoOrMs === 'number' ? isoOrMs : new Date(isoOrMs).getTime();
   const shanghaiMs = ms + 8 * 3600 * 1000;
   return new Date(shanghaiMs).toISOString().slice(0, 10);
+}
+
+/**
+ * Extract Asia/Shanghai (UTC+8) calendar date, Monday-first day of week (0=Mon..6=Sun), and hour (0..23).
+ */
+export function getShanghaiDateParts(isoOrMs: string | number | Date): {
+  date: string;
+  dayOfWeek: number;
+  hour: number;
+} {
+  const ms = typeof isoOrMs === 'number' ? isoOrMs : new Date(isoOrMs).getTime();
+  const d = new Date(ms + 8 * 3600 * 1000);
+  const date = d.toISOString().slice(0, 10);
+  const dayOfWeek = (d.getUTCDay() + 6) % 7; // 0 = Monday, 6 = Sunday
+  const hour = d.getUTCHours();
+  return { date, dayOfWeek, hour };
 }
 
 export function getRecentShanghaiDates(days: number, nowMs = Date.now()): string[] {

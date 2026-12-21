@@ -13,6 +13,8 @@
     "deploy": "pnpm build && wrangler deploy",
     "typecheck": "tsc -b --noEmit",
     "test": "vitest run",
+    "maps:sync": "node scripts/sync-tactical-maps.mjs --markers",
+    "maps:sync:all": "node scripts/sync-tactical-maps.mjs --markers --images",
     "db:migrate:local": "wrangler d1 migrations apply pubg-moyu-checkin-db --local",
     "db:migrate:remote": "wrangler d1 migrations apply pubg-moyu-checkin-db --remote"
   },

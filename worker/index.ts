@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import type { WorkerEnv } from './env';
 import { runSyncStep } from './lib/sync';
+import { syncTacticalMapMarkers } from './lib/map-markers';
 import { adminRoutes } from './routes/admin';
 import { authRoutes, resolveIsAdmin, type AppVars } from './routes/auth';
 import { publicRoutes } from './routes/public';
@@ -40,5 +41,6 @@ export default {
   fetch: app.fetch,
   async scheduled(_controller: ScheduledController, env: WorkerEnv, ctx: ExecutionContext) {
     ctx.waitUntil(runSyncStep(env.DB, env, 'cron'));
+    ctx.waitUntil(syncTacticalMapMarkers(env.DB, { trigger: 'cron' }));
   },
 };

@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { WorkerEnv } from '../worker/env';
 import { app } from '../worker/index';
 import { runSyncStep } from '../worker/lib/sync';
+import { syncTacticalMapMarkers } from '../worker/lib/map-markers';
 import { createSqliteD1 } from './d1-sqlite';
 
 const MIME_TYPES: Record<string, string> = {
@@ -87,9 +88,12 @@ function createStaticAssetsFetcher(clientDir: string): Fetcher {
       const ext = path.extname(targetFile).toLowerCase();
       const contentType = MIME_TYPES[ext] ?? 'application/octet-stream';
       const isHashedAsset = decodedPath.startsWith('/assets/');
+      const isStaticMapAsset = decodedPath.startsWith('/maps/');
       const cacheControl = isHashedAsset
         ? 'public, max-age=31536000, immutable'
-        : 'no-cache';
+        : isStaticMapAsset
+          ? 'public, max-age=604800'
+          : 'no-cache';
 
       const headers = new Headers({
         'Content-Type': contentType,
@@ -216,13 +220,20 @@ let syncRunning = false;
 
 async function runScheduledSync() {
   if (syncRunning) return;
-  if (!workerEnv.PUBG_API_KEY) return;
   syncRunning = true;
   try {
-    const result = await runSyncStep(db, workerEnv, 'cron');
-    console.log(
-      `[sync] status=${result.status} players=${result.playersSynced} matches=${result.matchesFetched} pending=${result.pendingMatchesRemaining} msg="${result.message}"`
-    );
+    if (workerEnv.PUBG_API_KEY) {
+      const result = await runSyncStep(db, workerEnv, 'cron');
+      console.log(
+        `[sync] status=${result.status} players=${result.playersSynced} matches=${result.matchesFetched} pending=${result.pendingMatchesRemaining} msg="${result.message}"`
+      );
+    }
+    const markerRes = await syncTacticalMapMarkers(db, { trigger: 'cron' });
+    if (markerRes.status !== 'skipped') {
+      console.log(
+        `[map-markers] status=${markerRes.status} count=${markerRes.markerCount} msg="${markerRes.message}"`
+      );
+    }
   } catch (err) {
     console.error('[sync] scheduled step failed:', err);
   } finally {

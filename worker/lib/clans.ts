@@ -18,6 +18,7 @@ export interface ClanDbRow {
   score_match_weight: number;
   score_hour_weight: number;
   score_squad_bonus: number;
+  show_fun_board?: number;
   sort_order: number;
   is_default: number;
   created_at: string;

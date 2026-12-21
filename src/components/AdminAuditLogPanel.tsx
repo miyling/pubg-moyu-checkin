@@ -78,6 +78,8 @@ const ACTION_LABELS: Record<string, string> = {
   'discovered.adopt': '采纳发现队友',
   'discovered.dismiss': '忽略疑似队友',
   'sync.trigger': '手动触发同步',
+  'markers.sync': '同步地图点位',
+  'markers.config': '点位同步设置',
 };
 
 const META_LABELS: Record<string, string> = {
