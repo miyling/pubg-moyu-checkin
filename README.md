@@ -4,7 +4,7 @@
 
 # pubg-moyu-checkin · 摸鱼考勤
 
-**面向 PUBG 多战队的成员活跃考勤、动态追踪、对局明细与全赛季战绩看板**
+**面向 PUBG 多战队的成员活跃考勤、动态追踪、对局明细、全赛季战绩与战术地图看板**
 
 支持 **Docker（Node.js 24 + SQLite）自托管** 与 **Cloudflare Workers + D1 免费托管** 双模式部署
 
@@ -41,14 +41,24 @@
       <p align="center"><sub><b>近期对局展开 · 单局同队全员详细战绩与 MVP</b></sub></p>
     </td>
     <td width="50%">
-      <img src="docs/screenshots/analytics-trends.jpg" alt="近 14 天活跃明细、黄金开黑搭档榜与贡献 Top 8" width="100%" />
-      <p align="center"><sub><b>开黑与趋势 · 近 14 天活跃明细、黄金搭档榜与贡献 Top 8</b></sub></p>
+      <img src="docs/screenshots/analytics-trends.jpg" alt="长周期活跃趋势与黄金开黑搭档榜" width="100%" />
+      <p align="center"><sub><b>开黑与趋势 · 14/30/90 天及全部历史趋势与黄金搭档榜</b></sub></p>
     </td>
   </tr>
   <tr>
     <td width="50%">
-      <img src="docs/screenshots/admin-sync.jpg" alt="数据同步日志、批量导入、车队队友发现与战队阈值配置" width="100%" />
-      <p align="center"><sub><b>数据同步与配置 · 增量同步日志、未录入队友发现与私密保护</b></sub></p>
+      <img src="docs/screenshots/analytics-heatmap-fun.jpg" alt="7×24 战队作息热力图、地图偏好与可配置摸鱼趣味榜" width="100%" />
+      <p align="center"><sub><b>作息热力图与摸鱼趣味榜 · 时段占比、地图胜率与 8 项趣味称号</b></sub></p>
+    </td>
+    <td width="50%">
+      <img src="docs/screenshots/tactical-map.jpg" alt="交互式战术地图、密室/固定与随机刷车/刷船点及两点迫击炮测距" width="100%" />
+      <p align="center"><sub><b>战术地图工具 · 密室 / 固定与随机刷车 / 刷船点与迫击炮测距</b></sub></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <img src="docs/screenshots/admin-sync.jpg" alt="战队阈值、摸鱼趣味榜开关、私密保护与战术地图点位定时热更新" width="100%" />
+      <p align="center"><sub><b>战队配置与热更新 · 阈值与趣味榜开关、私密保护与点位定时同步</b></sub></p>
     </td>
     <td width="50%">
       <img src="docs/screenshots/admin-audit.jpg" alt="管理员操作审计日志与字段变更对比" width="100%" />
@@ -77,10 +87,12 @@ PUBG 官方开发者 API 有三个硬限制，让战队管理员很难直接查�
 - **全队活跃健康度与 Bento 概览**：环形活跃率仪表盘、近 14 天全队对局 / 同排开黑 / 活跃人数趋势图、14 天贡献前三与最新吃鸡战报。
 - **突破 14 天限制的长期考勤**：持久记录每位成员的 `last_match_at` 与历史对局，各战队默认按 **活跃 ≤3 天 / 预警 ≤10 天 / 严重失活 >30 天** 分级（后台独立可调）。
 - **全赛季战绩与单局全队明细**：成员详情抽屉内置 **当前赛季、全部历史赛季（S1–最新）与生涯总计** 查询（覆盖常规六模式与竞技排位，历史赛季拉取一次后永久归档）；**近期对局卡片支持点击展开查看同队全员详细战绩**（击杀 / 助攻 / 伤害 / 击倒 / 爆头 / 救援 / 存活时长 / 最远击杀 / 阵亡方式），拉取后本地持久化缓存。
+- **长周期开黑趋势、7×24 作息热力图与可配置摸鱼趣味榜**：「开黑与趋势」支持切换 **近 14 天 / 近 30 天 / 近 90 天 / 全部历史**（长周期自动按周汇总），内置 **7×24 战队作息热力图**（含白天/黄金晚间/深夜时段占比与高峰发车提醒）、**大逃杀地图偏好与吃鸡胜率**（一键直达对应战术地图）以及 **按战队后台开关控制的 8 项摸鱼趣味榜**（战地华佗、百步穿杨、战队社牛、深夜战神、最佳僚机、吃鸡锦鲤、马拉松老铁、全勤摸鱼王），全部复用本地已落库数据，零额外 API 消耗。
+- **交互式战术地图与两点迫击炮测距（支持双链路定时同步）**：免登录即可查阅 **9 张 2048px 官方高清 WebP 懒加载底图**（艾伦格、米拉玛、泰戈、维寒迪、帝斯顿、荣都、萨诺、帕拉莫、卡拉金）与 **3,250+ 分层点位**，精准区分 **密室/安全门、维寒迪熊洞/实验室、地下掩体、100% 固定刷车点、随机刷车点（点击可看刷新概率与中文车型）、刷船点（含气垫船）与滑翔机**；支持滚轮/双指缩放拖拽、1km/100m 网格坐标以及 **两点测距标尺（快捷键 `M`，自动绘制 121–700m 迫击炮射程圈并估算徒步/开车耗时）**。点位数据同时支持 **运行时后台定时热更新**（可配同步周期与自定义 HTTPS JSON 源，失败自动回退内置包）与 **GitHub Actions 每周定时检查并提 PR**（含底图 SHA 增量更新）。
 - **自动合成战队动态流**：增量同步自动识别本战队车队 / 个人大逃杀吃鸡（自动排除 TDM 与 44.2 5v5 爆破模式误报）、成员进退队、战队人数变化与升级、改名追踪、封禁预警与真实老将回归。
 - **智能发现车队队友**：解析战队对局时按战队隔离自动发现未录入的同排队友，支持批量核验是否同属本战队，点击「+ 加入」即刻定向拉取该成员最新战绩。
-- **公开只读 + 管理员专属清人导出与私密保护**：普通访客免登录即可查看考勤、对局和战绩；管理员登录后可在**列表行内**或详情抽屉维护群昵称、队内角色、**内部免清保护与截止日期**（前台和未登录接口完全不泄露任何保护标记），并支持按 `7 / 10 / 14 / 30` 天预设一键导出纯文本 / Markdown / CSV 清人名单（默认静默跳过保护成员）。
-- **管理员操作日志（只读审计）**：仅管理员可见，自动记录管理员登录成功/失败、退出以及多战队增删改/绑定、阈值权重调整、成员导入/编辑/免清保护/移出、发现队友核验/采纳/忽略、手动同步触发等全部后台操作；完整保存字段变更前后对比、操作上下文与来源 IP（删除战队后仍保留审计留痕），支持在管理后台按全站/当前战队切换、分类状态筛选、关键词搜索、展开详情与一键导出 CSV（带 UTF-8 BOM）/ JSON。
+- **公开只读 + 管理员专属清人导出与私密保护**：普通访客免登录即可查看考勤、对局、战绩与战术地图；管理员登录后可在**列表行内**或详情抽屉维护群昵称、队内角色、**内部免清保护与截止日期**（前台和未登录接口完全不泄露任何保护标记），并支持按 `7 / 10 / 14 / 30` 天预设一键导出纯文本 / Markdown / CSV 清人名单（默认静默跳过保护成员）。
+- **管理员操作日志（只读审计）**：仅管理员可见，自动记录管理员登录成功/失败、退出以及多战队增删改/绑定、阈值权重与趣味榜开关调整、成员导入/编辑/免清保护/移出、发现队友核验/采纳/忽略、手动同步与战术地图点位同步/配置等全部后台操作；完整保存字段变更前后对比、操作上下文与来源 IP（删除战队后仍保留审计留痕），支持在管理后台按全站/当前战队切换、分类状态筛选、关键词搜索、展开详情与一键导出 CSV（带 UTF-8 BOM）/ JSON。
 - **双模式部署架构**：同一份 Hono + TypeScript 代码既可打包为轻量 Docker 镜像（基于 Node 24 内置 `node:sqlite`，无 `node_modules` 与 C++ 编译依赖），也可直接零成本部署到 Cloudflare Workers + D1 + Cron Triggers。
 
 ---
@@ -206,6 +218,8 @@ pnpm dev                         # 启动全栈开发服务（http://localhost:5
 | `pnpm dev` | 启动 Vite + React HMR + 本地 Cloudflare Worker & D1 |
 | `pnpm test` | 运行 Vitest 单元测试 |
 | `pnpm typecheck` | 全量类型检查（前端、Worker、Node 服务端） |
+| `pnpm maps:sync` | 拉取最新 MIT 开源社区战术地图点位并更新内置数据 |
+| `pnpm maps:sync:all` | 同步地图点位并按上游 SHA 增量压制官方 2048px WebP 底图（需本机 `cwebp`） |
 | `pnpm build` | 构建 Cloudflare Workers + Static Assets 产物 |
 | `pnpm build:node` | 构建独立 Node.js 服务端（`dist/server/index.mjs`）与前端产物 |
 | `pnpm start:node` | 裸机直接启动 Node.js + SQLite 生产服务 |
@@ -217,6 +231,7 @@ pnpm dev                         # 启动全栈开发服务（http://localhost:5
 - **Frontend**：React 19 · TypeScript · Vite 7 · HeroUI v3 · Tailwind CSS v4 · Recharts 3 · Lucide
 - **Backend**：Hono · Cloudflare Workers / Node.js 24 (`node:sqlite` + `node:http`) · SQLite / Cloudflare D1
 - **Data Source**：[PUBG Official Developer API](https://documentation.pubg.com/)
+- **Tactical Map Assets & Markers**：官方底图源自 [pubg/api-assets](https://github.com/pubg/api-assets)；密室、固定/随机刷车、刷船、滑翔机与实验室点位参考 MIT 开源社区项目 [adzpm/pubg-map](https://github.com/adzpm/pubg-map)、[molnard-labs/LootLizard](https://github.com/molnard-labs/LootLizard) 与 [SUONSUN9527/pubg-buddy](https://github.com/SUONSUN9527/pubg-buddy)（详见 [public/maps/NOTICE.txt](public/maps/NOTICE.txt)）。
 
 ---
 
