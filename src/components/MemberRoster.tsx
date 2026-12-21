@@ -8,12 +8,13 @@ import {
   Select,
 } from '@heroui/react';
 import { ChevronRight, Settings, Users } from 'lucide-react';
+import { sortMembers, type MemberSortKey } from '../../shared/member-sort';
 import type { ClanConfigDTO, DailyHeatCell, MemberSummaryDTO } from '../../shared/types';
 import { formatDateTime, formatInactiveLabel, getInitials, STATUS_META } from '../lib/format';
 import type { QuickFilterKey } from './HeroBentoDeck';
 import { MemberAdminQuickActions } from './MemberAdminQuickActions';
 
-export type SortKey = 'inactive_desc' | 'inactive_asc' | 'score_desc' | 'squad_desc' | 'matches_desc';
+export type SortKey = MemberSortKey;
 
 interface MemberRosterProps {
   clanKey?: string;
@@ -160,21 +161,7 @@ export function MemberRoster({
       return true;
     });
 
-    const inactiveVal = (m: MemberSummaryDTO) => (m.inactiveDays === null ? 9999 : m.inactiveDays);
-    return [...list].sort((a, b) => {
-      switch (sortBy) {
-        case 'inactive_desc':
-          return inactiveVal(b) - inactiveVal(a);
-        case 'inactive_asc':
-          return inactiveVal(a) - inactiveVal(b);
-        case 'score_desc':
-          return b.score.total - a.score.total;
-        case 'squad_desc':
-          return b.squadMatches14d - a.squadMatches14d;
-        case 'matches_desc':
-          return b.matches14d - a.matches14d;
-      }
-    });
+    return sortMembers(list, sortBy);
   }, [members, filterStatus, search, sortBy]);
 
   const maxScore = useMemo(

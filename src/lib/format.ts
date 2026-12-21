@@ -1,3 +1,4 @@
+import { compareMembers } from '../../shared/member-sort';
 import type { ActivityStatus, MemberSummaryDTO } from '../../shared/types';
 
 export const STATUS_META: Record<
@@ -170,7 +171,7 @@ export function buildPurgeExport(params: {
       }
       return true;
     })
-    .sort((a, b) => (b.inactiveDays ?? 9999) - (a.inactiveDays ?? 9999));
+    .sort((a, b) => compareMembers(a, b, 'inactive_desc'));
 
   const today = new Date().toISOString().slice(0, 10);
 
