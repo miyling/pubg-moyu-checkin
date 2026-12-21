@@ -8,6 +8,7 @@
 
 支持 **Docker（Node.js 24 + SQLite）自托管** 与 **Cloudflare Workers + D1 免费托管** 双模式部署
 
+[![Release](https://img.shields.io/github/v/release/miyling/pubg-moyu-checkin?logo=github&color=f5b014)](https://github.com/miyling/pubg-moyu-checkin/releases/latest)
 [![CI](https://github.com/miyling/pubg-moyu-checkin/actions/workflows/ci.yml/badge.svg)](https://github.com/miyling/pubg-moyu-checkin/actions/workflows/ci.yml)
 [![Docker](https://github.com/miyling/pubg-moyu-checkin/actions/workflows/docker.yml/badge.svg)](https://github.com/miyling/pubg-moyu-checkin/actions/workflows/docker.yml)
 [![Cloudflare Workers](https://github.com/miyling/pubg-moyu-checkin/actions/workflows/cloudflare.yml/badge.svg)](https://github.com/miyling/pubg-moyu-checkin/actions/workflows/cloudflare.yml)
