@@ -3,17 +3,19 @@ name: Cloudflare Workers
 on:
   push:
     branches: [main]
-    tags: ['v*.*.*']
   workflow_dispatch:
+  workflow_call:
 
-concurrency:
-  group: cloudflare-${{ github.ref }}
-  cancel-in-progress: true
+permissions:
+  contents: read
 
 jobs:
   build-and-deploy:
     name: Build & Deploy Cloudflare Worker
     runs-on: ubuntu-latest
+    concurrency:
+      group: cloudflare-deploy
+      cancel-in-progress: false
     steps:
       - name: Checkout
         uses: actions/checkout@v4

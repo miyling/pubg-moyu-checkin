@@ -1,0 +1,103 @@
+# Release workflow triggered by semver tags (e.g. v1.2.0):
+# 1. Validates tag matches package.json version and locates release-notes/<version>.md
+# 2. Runs CI verification, then builds/publishes Docker image & deploys Cloudflare Worker
+# 3. Creates (or recreates) the GitHub Release as github-actions[bot]
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check Version & Release Notes
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      version: ${{ steps.version.outputs.version }}
+      notes_file: ${{ steps.version.outputs.notes_file }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate tag against package.json
+        id: version
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          if ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Tag '$tag' must match vX.Y.Z (e.g. v1.2.0)"
+            exit 1
+          fi
+
+          version="${tag#v}"
+          pkg_version="$(node -p "require('./package.json').version")"
+          echo "Tag: $tag | package.json: $pkg_version"
+          if [ "$version" != "$pkg_version" ]; then
+            echo "::error::Tag version ($version) does not match package.json version ($pkg_version)"
+            exit 1
+          fi
+
+          notes_file="release-notes/${version}.md"
+          if [ -f "$notes_file" ]; then
+            echo "Found release notes: $notes_file"
+          else
+            echo "::warning::Release notes file $notes_file not found; falling back to auto-generated GitHub release notes."
+            notes_file=""
+          fi
+
+          {
+            echo "tag=$tag"
+            echo "version=$version"
+            echo "notes_file=$notes_file"
+          } >> "$GITHUB_OUTPUT"
+
+  ci:
+    name: Verify (CI)
+    needs: [check]
+    uses: ./.github/workflows/ci.yml
+
+  docker:
+    name: Docker Image
+    needs: [check, ci]
+    uses: ./.github/workflows/docker.yml
+    permissions:
+      contents: read
+      packages: write
+
+  cloudflare:
+    name: Cloudflare Workers
+    needs: [check, ci]
+    uses: ./.github/workflows/cloudflare.yml
+    secrets: inherit
+
+  publish:
+    name: Publish GitHub Release
+    needs: [check, ci, docker, cloudflare]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.check.outputs.tag }}
+          NOTES_FILE: ${{ needs.check.outputs.notes_file }}
+        run: |
+          notes=(--generate-notes)
+          if [ -n "$NOTES_FILE" ] && [ -f "$NOTES_FILE" ]; then
+            notes=(--notes-file "$NOTES_FILE")
+          fi
+
+          # Delete existing release object (keeps the git tag) so re-pushing a tag refreshes the release cleanly
+          gh release delete "$TAG" --yes 2>/dev/null || true
+          gh release create "$TAG" --title "$TAG" --verify-tag "${notes[@]}"
