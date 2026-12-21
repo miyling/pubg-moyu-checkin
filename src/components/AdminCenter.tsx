@@ -778,7 +778,7 @@ export function AdminCenter({
 
       {/* 2. INCREMENTAL SYNC ENGINE & BATCH IMPORT */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        <Card className="bento-surface space-y-5 rounded-2xl p-5 sm:p-6 lg:col-span-6">
+        <Card className="bento-surface flex flex-col gap-5 rounded-2xl p-5 sm:p-6 lg:col-span-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
               <RefreshCw className="h-4 w-4 text-amber-500 dark:text-amber-400" />
@@ -830,30 +830,43 @@ export function AdminCenter({
             </div>
           )}
 
-          <div>
-            <div className="mb-2 text-xs font-semibold text-slate-700 dark:text-slate-300">近期同步日志</div>
+          <div className="flex min-h-0 flex-1 flex-col">
+            <div className="mb-2 flex items-center justify-between gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300">
+              <span>近期同步日志</span>
+              {syncRuns.length > 0 && (
+                <span className="font-mono-num text-[11px] font-normal text-slate-500 dark:text-slate-400">
+                  最近 {syncRuns.length} 次
+                </span>
+              )}
+            </div>
             {syncRuns.length === 0 ? (
-              <div className="text-xs text-slate-500">暂无同步记录。</div>
+              <div className="flex flex-1 items-center justify-center rounded-xl border border-dashed border-slate-900/[0.08] bg-slate-900/[0.015] px-4 py-8 text-center text-xs text-slate-500 dark:border-white/[0.07] dark:bg-white/[0.015] dark:text-slate-400">
+                暂无同步记录。
+              </div>
             ) : (
-              <div className="space-y-1.5">
-                {syncRuns.slice(0, 6).map((r) => (
-                  <div
-                    key={r.id}
-                    className="font-mono-num flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-900/[0.035] px-3 py-2 text-[11.5px] text-slate-700 dark:bg-white/[0.025] dark:text-slate-300"
-                  >
-                    <span className="truncate">
-                      [{r.managedClanId === null ? '全站' : '本队'}/{r.triggerType}] 成员{' '}
-                      {r.playersSynced} · 对局 {r.matchesFetched}/{r.matchesQueued} · {r.message}
-                    </span>
-                    <span className="shrink-0 text-slate-500">{formatDateTime(r.finishedAt)}</span>
-                  </div>
-                ))}
+              <div className="relative flex-1 lg:min-h-[200px]">
+                <div className="max-h-72 space-y-1.5 overflow-y-auto pr-2 lg:absolute lg:inset-0 lg:max-h-none">
+                  {syncRuns.map((r) => {
+                    const summaryText = `[${r.managedClanId === null ? '全站' : '本队'}/${r.triggerType}] 成员 ${r.playersSynced} · 对局 ${r.matchesFetched}/${r.matchesQueued} · ${r.message}`;
+                    return (
+                      <div
+                        key={r.id}
+                        className="font-mono-num flex items-center justify-between gap-2 rounded-lg bg-slate-900/[0.035] px-3 py-2 text-[11.5px] text-slate-700 dark:bg-white/[0.025] dark:text-slate-300"
+                      >
+                        <span className="min-w-0 flex-1 truncate" title={summaryText}>
+                          {summaryText}
+                        </span>
+                        <span className="shrink-0 text-slate-500">{formatDateTime(r.finishedAt)}</span>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             )}
           </div>
         </Card>
 
-        <Card className="bento-surface space-y-5 rounded-2xl p-5 sm:p-6 lg:col-span-6">
+        <Card className="bento-surface flex flex-col gap-5 rounded-2xl p-5 sm:p-6 lg:col-span-6">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
               <UserPlus className="h-4 w-4 text-amber-500 dark:text-amber-400" />
@@ -892,7 +905,7 @@ export function AdminCenter({
           </div>
 
           {/* Auto-discovered teammates from squad matches (strictly scoped to current clan) */}
-          <div className="border-t border-slate-900/[0.08] pt-5 dark:border-white/[0.08]">
+          <div className="flex min-h-0 flex-1 flex-col border-t border-slate-900/[0.08] pt-5 dark:border-white/[0.08]">
             <div className="mb-3 flex items-center justify-between gap-2">
               <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
                 本战队车队对局发现的未录入队友 ({discovered.length})
@@ -912,7 +925,7 @@ export function AdminCenter({
             </div>
 
             {discovered.length === 0 ? (
-              <div className="text-xs text-slate-500">
+              <div className="flex flex-1 items-center rounded-xl border border-dashed border-slate-900/[0.08] bg-slate-900/[0.015] px-3.5 py-4 text-xs leading-relaxed text-slate-500 dark:border-white/[0.07] dark:bg-white/[0.015] dark:text-slate-400">
                 暂无待确认的同排车友。完成对局同步后，与本战队成员组排过的未录入玩家会出现在此处。
               </div>
             ) : (
@@ -966,8 +979,8 @@ export function AdminCenter({
 
       {/* 3. PER-CLAN THRESHOLDS + PRIVATE ADMIN-ONLY PROTECTED MEMO */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        <Card className="bento-surface rounded-2xl p-5 sm:p-6 lg:col-span-7">
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <Card className="bento-surface gap-4 rounded-2xl p-5 sm:p-6 lg:col-span-7">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
               活跃分级阈值与贡献分权重（仅对「{config.clanName}」生效）
             </h3>
@@ -1047,8 +1060,8 @@ export function AdminCenter({
           </form>
         </Card>
 
-        <Card className="bento-surface rounded-2xl p-5 sm:p-6 lg:col-span-5">
-          <div className="mb-4 flex items-center justify-between gap-2">
+        <Card className="bento-surface flex flex-col gap-4 rounded-2xl p-5 sm:p-6 lg:col-span-5">
+          <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
               <Shield className="h-4 w-4 text-amber-500 dark:text-amber-400" />
               <span>内部免清保护备忘</span>
@@ -1056,34 +1069,39 @@ export function AdminCenter({
             <span className="text-[11px] text-slate-500 dark:text-slate-400">仅管理员可见</span>
           </div>
           {protectedMembers.length === 0 ? (
-            <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-              本战队暂无内部保护成员。点击任意成员打开详情抽屉，在底部私密区开启即可（前台不会展示任何标记）。
-            </p>
+            <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-slate-900/[0.08] bg-slate-900/[0.015] px-5 py-8 text-center dark:border-white/[0.07] dark:bg-white/[0.015]">
+              <Shield className="mb-2 h-5 w-5 text-slate-400/70 dark:text-slate-500/70" />
+              <p className="max-w-xs text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+                本战队暂无内部保护成员。点击任意成员打开详情抽屉，在底部私密区开启即可（前台不会展示任何标记）。
+              </p>
+            </div>
           ) : (
-            <div className="space-y-2.5">
-              {protectedMembers.map((pm) => (
-                <button
-                  key={pm.accountId}
-                  type="button"
-                  onClick={() => onSelectMember(pm.accountId)}
-                  className="flex w-full items-center justify-between gap-2 rounded-xl border border-slate-900/[0.08] bg-slate-900/[0.025] px-3 py-2 text-left transition hover:border-amber-500/45 dark:border-white/[0.06] dark:bg-white/[0.025] dark:hover:border-amber-400/35 cursor-pointer"
-                >
-                  <div className="min-w-0">
-                    <div className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
-                      {pm.currentName}{' '}
-                      {pm.nickname && (
-                        <span className="font-normal text-slate-500 dark:text-slate-400">({pm.nickname})</span>
-                      )}
+            <div className="relative flex-1 lg:min-h-[160px]">
+              <div className="max-h-64 space-y-2 overflow-y-auto pr-2 lg:absolute lg:inset-0 lg:max-h-none">
+                {protectedMembers.map((pm) => (
+                  <button
+                    key={pm.accountId}
+                    type="button"
+                    onClick={() => onSelectMember(pm.accountId)}
+                    className="flex w-full items-center justify-between gap-2 rounded-xl border border-slate-900/[0.08] bg-slate-900/[0.025] px-3 py-2 text-left transition hover:border-amber-500/45 dark:border-white/[0.06] dark:bg-white/[0.025] dark:hover:border-amber-400/35 cursor-pointer"
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
+                        {pm.currentName}{' '}
+                        {pm.nickname && (
+                          <span className="font-normal text-slate-500 dark:text-slate-400">({pm.nickname})</span>
+                        )}
+                      </div>
+                      <div className="truncate text-[11px] text-slate-500 dark:text-slate-400">
+                        {pm.exemptReason || '已内部报备'}
+                      </div>
                     </div>
-                    <div className="truncate text-[11px] text-slate-500 dark:text-slate-400">
-                      {pm.exemptReason || '已内部报备'}
-                    </div>
-                  </div>
-                  <span className="font-mono-num shrink-0 text-[11px] text-slate-500 dark:text-slate-400">
-                    {pm.exemptUntil ? `至 ${pm.exemptUntil}` : '长期'}
-                  </span>
-                </button>
-              ))}
+                    <span className="font-mono-num shrink-0 text-[11px] text-slate-500 dark:text-slate-400">
+                      {pm.exemptUntil ? `至 ${pm.exemptUntil}` : '长期'}
+                    </span>
+                  </button>
+                ))}
+              </div>
             </div>
           )}
         </Card>

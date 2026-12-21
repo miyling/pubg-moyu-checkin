@@ -385,7 +385,7 @@ export function AdminAuditLogPanel({
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   return (
-    <Card className="bento-surface space-y-5 rounded-2xl p-5 sm:p-6">
+    <Card className="bento-surface gap-5 rounded-2xl p-5 sm:p-6">
       {/* Header Row */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">

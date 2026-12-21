@@ -46,15 +46,16 @@ export function AnalyticsPanel({
     <div className="mt-5 space-y-5">
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* 14-day Detailed Dual-Axis Chart */}
-        <Card className="bento-surface rounded-2xl p-5 sm:p-6 lg:col-span-7">
-          <div className="mb-4 space-y-1">
+        <Card className="bento-surface flex flex-col gap-4 rounded-2xl p-5 sm:p-6 lg:col-span-7">
+          <div className="space-y-1">
             <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">近 14 天活跃与战队开黑明细</h3>
             <p className="text-xs text-slate-500 dark:text-slate-400">
               对比每日总对局、同队开黑局与活跃人数变化
             </p>
           </div>
-          <div className="h-[260px] w-full">
-            <ResponsiveContainer width="100%" height="100%">
+          <div className="relative h-[260px] w-full lg:h-auto lg:min-h-[260px] lg:flex-1">
+            <div className="h-full w-full lg:absolute lg:inset-0">
+              <ResponsiveContainer width="100%" height="100%">
               <ComposedChart data={dailyTrend} margin={{ top: 10, right: 8, left: -20, bottom: 0 }}>
                 <CartesianGrid
                   strokeDasharray="3 3"
@@ -128,18 +129,19 @@ export function AnalyticsPanel({
                 />
               </ComposedChart>
             </ResponsiveContainer>
+            </div>
           </div>
         </Card>
 
         {/* Golden Squad Pairs */}
-        <Card className="bento-surface rounded-2xl p-5 sm:p-6 lg:col-span-5">
-          <div className="mb-4 flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
+        <Card className="bento-surface flex flex-col gap-4 rounded-2xl p-5 sm:p-6 lg:col-span-5">
+          <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
             <Flame className="h-4 w-4 text-amber-500 dark:text-amber-400" />
             <span>黄金开黑搭档榜（近 14 天）</span>
           </div>
 
           {squadPairs.length === 0 ? (
-            <div className="py-16 text-center text-xs text-slate-500 dark:text-slate-400">
+            <div className="flex flex-1 items-center justify-center rounded-xl border border-dashed border-slate-900/[0.08] bg-slate-900/[0.015] px-4 py-12 text-center text-xs text-slate-500 dark:border-white/[0.07] dark:bg-white/[0.015] dark:text-slate-400">
               暂未发现同队组排记录，完成对局同步后自动统计。
             </div>
           ) : (
@@ -179,8 +181,8 @@ export function AnalyticsPanel({
       </div>
 
       {/* Top Contributors Grid */}
-      <Card className="bento-surface rounded-2xl p-5 sm:p-6">
-        <div className="mb-4">
+      <Card className="bento-surface gap-4 rounded-2xl p-5 sm:p-6">
+        <div>
           <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">活跃贡献榜 Top 8（近 14 天）</h3>
         </div>
 
