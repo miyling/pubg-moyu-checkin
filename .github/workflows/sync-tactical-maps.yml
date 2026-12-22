@@ -41,9 +41,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Install cwebp (when image sync is enabled)
+      - name: Install cwebp and avifenc (when image sync is enabled)
         if: ${{ github.event_name == 'schedule' || inputs.sync_images }}
-        run: sudo apt-get update && sudo apt-get install -y webp
+        run: sudo apt-get update && sudo apt-get install -y webp libavif-bin
 
       - name: Run tactical map sync script
         env:

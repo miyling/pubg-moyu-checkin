@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-21T17:48:59.235Z",
+  "updatedAt": "2026-12-22T18:30:54.290Z",
   "maps": {
     "erangel": {
       "file": "erangel.webp",
@@ -8,7 +8,15 @@
       "bytes": 585240,
       "width": 2048,
       "height": 2048,
-      "syncedAt": "2026-12-21T17:48:59.234Z"
+      "syncedAt": "2026-12-22T18:30:42.208Z",
+      "avifFile": "erangel.avif",
+      "previewFile": "erangel.preview.webp",
+      "previewAvifFile": "erangel.preview.avif",
+      "avifBytes": 306290,
+      "previewBytes": 45944,
+      "previewAvifBytes": 33646,
+      "previewWidth": 640,
+      "previewHeight": 640
     },
     "miramar": {
       "file": "miramar.webp",
@@ -17,7 +25,15 @@
       "bytes": 952942,
       "width": 2048,
       "height": 2048,
-      "syncedAt": "2026-12-21T17:48:59.235Z"
+      "syncedAt": "2026-12-22T18:30:43.688Z",
+      "avifFile": "miramar.avif",
+      "previewFile": "miramar.preview.webp",
+      "previewAvifFile": "miramar.preview.avif",
+      "avifBytes": 537094,
+      "previewBytes": 73332,
+      "previewAvifBytes": 52453,
+      "previewWidth": 640,
+      "previewHeight": 640
     },
     "taego": {
       "file": "taego.webp",
@@ -26,7 +42,15 @@
       "bytes": 672440,
       "width": 2048,
       "height": 2048,
-      "syncedAt": "2026-12-21T17:48:59.235Z"
+      "syncedAt": "2026-12-22T18:30:45.182Z",
+      "avifFile": "taego.avif",
+      "previewFile": "taego.preview.webp",
+      "previewAvifFile": "taego.preview.avif",
+      "avifBytes": 344662,
+      "previewBytes": 58366,
+      "previewAvifBytes": 43866,
+      "previewWidth": 640,
+      "previewHeight": 640
     },
     "vikendi": {
       "file": "vikendi.webp",
@@ -35,7 +59,15 @@
       "bytes": 806584,
       "width": 2048,
       "height": 2048,
-      "syncedAt": "2026-12-21T17:48:59.235Z"
+      "syncedAt": "2026-12-22T18:30:46.624Z",
+      "avifFile": "vikendi.avif",
+      "previewFile": "vikendi.preview.webp",
+      "previewAvifFile": "vikendi.preview.avif",
+      "avifBytes": 465797,
+      "previewBytes": 65738,
+      "previewAvifBytes": 49232,
+      "previewWidth": 640,
+      "previewHeight": 640
     },
     "deston": {
       "file": "deston.webp",
@@ -44,7 +76,15 @@
       "bytes": 736288,
       "width": 2048,
       "height": 2048,
-      "syncedAt": "2026-12-21T17:48:59.235Z"
+      "syncedAt": "2026-12-22T18:30:48.089Z",
+      "avifFile": "deston.avif",
+      "previewFile": "deston.preview.webp",
+      "previewAvifFile": "deston.preview.avif",
+      "avifBytes": 415779,
+      "previewBytes": 71774,
+      "previewAvifBytes": 55081,
+      "previewWidth": 640,
+      "previewHeight": 640
     },
     "rondo": {
       "file": "rondo.webp",
@@ -53,7 +93,15 @@
       "bytes": 1063900,
       "width": 2048,
       "height": 2048,
-      "syncedAt": "2026-12-21T17:48:59.235Z"
+      "syncedAt": "2026-12-22T18:30:49.616Z",
+      "avifFile": "rondo.avif",
+      "previewFile": "rondo.preview.webp",
+      "previewAvifFile": "rondo.preview.avif",
+      "avifBytes": 548399,
+      "previewBytes": 79268,
+      "previewAvifBytes": 55493,
+      "previewWidth": 640,
+      "previewHeight": 640
     },
     "sanhok": {
       "file": "sanhok.webp",
@@ -62,7 +110,15 @@
       "bytes": 458660,
       "width": 2048,
       "height": 2048,
-      "syncedAt": "2026-12-21T17:48:59.235Z"
+      "syncedAt": "2026-12-22T18:30:51.089Z",
+      "avifFile": "sanhok.avif",
+      "previewFile": "sanhok.preview.webp",
+      "previewAvifFile": "sanhok.preview.avif",
+      "avifBytes": 203799,
+      "previewBytes": 38996,
+      "previewAvifBytes": 27943,
+      "previewWidth": 640,
+      "previewHeight": 640
     },
     "paramo": {
       "file": "paramo.webp",
@@ -71,7 +127,15 @@
       "bytes": 450276,
       "width": 2048,
       "height": 2048,
-      "syncedAt": "2026-12-21T17:48:59.235Z"
+      "syncedAt": "2026-12-22T18:30:52.809Z",
+      "avifFile": "paramo.avif",
+      "previewFile": "paramo.preview.webp",
+      "previewAvifFile": "paramo.preview.avif",
+      "avifBytes": 206084,
+      "previewBytes": 40386,
+      "previewAvifBytes": 25097,
+      "previewWidth": 640,
+      "previewHeight": 640
     },
     "karakin": {
       "file": "karakin.webp",
@@ -80,7 +144,15 @@
       "bytes": 581954,
       "width": 2048,
       "height": 2048,
-      "syncedAt": "2026-12-21T17:48:59.235Z"
+      "syncedAt": "2026-12-22T18:30:54.289Z",
+      "avifFile": "karakin.avif",
+      "previewFile": "karakin.preview.webp",
+      "previewAvifFile": "karakin.preview.avif",
+      "avifBytes": 287696,
+      "previewBytes": 44954,
+      "previewAvifBytes": 31650,
+      "previewWidth": 640,
+      "previewHeight": 640
     }
   }
 }

@@ -41,6 +41,16 @@ import type { MapStatDTO, TacticalMapMarkersPayload } from '../../shared/types';
 import { api } from '../api/client';
 import { TACTICAL_MAP_MARKERS } from '../../shared/tactical-map-markers';
 import { formatDateTime } from '../lib/format';
+import {
+  getMapAssetUrls,
+  isMapHdLoaded,
+  isMapPreviewLoaded,
+  markMapHdLoaded,
+  markMapPreviewLoaded,
+  prefetchMapHd,
+  prefetchMapPreview,
+  scheduleIdleMapPreheat,
+} from '../lib/map-assets';
 
 interface TacticalMapPanelProps {
   clanKey?: string;
@@ -114,8 +124,19 @@ export function TacticalMapPanel({
   const [hoverPoint, setHoverPoint] = useState<NormalizedPoint | null>(null);
   const [selectedMarker, setSelectedMarker] = useState<TacticalMarker | null>(null);
   const [expanded, setExpanded] = useState(false);
-  const [imgLoadedUrl, setImgLoadedUrl] = useState<string>('');
-  const [imgError, setImgError] = useState(false);
+  const [previewReadySlug, setPreviewReadySlug] = useState<TacticalMapSlug | ''>(() =>
+    isMapPreviewLoaded(mapMeta.slug) ? mapMeta.slug : ''
+  );
+  const [hdReadySlug, setHdReadySlug] = useState<TacticalMapSlug | ''>(() =>
+    isMapHdLoaded(mapMeta.slug) ? mapMeta.slug : ''
+  );
+  const [skipPreviewSlug, setSkipPreviewSlug] = useState<TacticalMapSlug | ''>(() =>
+    isMapHdLoaded(mapMeta.slug) ? mapMeta.slug : ''
+  );
+  const [previewError, setPreviewError] = useState(false);
+  const [hdError, setHdError] = useState(false);
+
+  const mapUrls = useMemo(() => getMapAssetUrls(mapMeta.slug), [mapMeta.slug]);
 
   // Clan 30d map stats for subtle contextual badge
   const [clanMapStats, setClanMapStats] = useState<MapStatDTO[]>([]);
@@ -126,7 +147,9 @@ export function TacticalMapPanel({
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
-  const imgRef = useRef<HTMLImageElement | null>(null);
+  const previewImgRef = useRef<HTMLImageElement | null>(null);
+  const hdImgRef = useRef<HTMLImageElement | null>(null);
+  const hoverPrefetchTimerRef = useRef<number | null>(null);
   const viewRef = useRef(view);
   viewRef.current = view;
 
@@ -185,17 +208,96 @@ export function TacticalMapPanel({
     };
   }, [clanKey, clanId]);
 
-  // Reset view, ruler, and selection when switching maps
+  // Reset view, ruler, and selection when switching maps (reusing cached decode status immediately)
   useEffect(() => {
     setView({ scale: 1, tx: 0, ty: 0 });
     setRulerStart(null);
     setRulerEnd(null);
     setSelectedMarker(null);
-    setImgError(false);
-    if (imgRef.current && imgRef.current.complete && imgRef.current.naturalWidth > 0) {
-      setImgLoadedUrl(mapMeta.imageUrl);
+    setPreviewError(false);
+    setHdError(false);
+
+    const previewAlready =
+      isMapPreviewLoaded(mapMeta.slug) ||
+      Boolean(
+        previewImgRef.current &&
+          previewImgRef.current.complete &&
+          previewImgRef.current.naturalWidth > 0
+      );
+    const hdAlready =
+      isMapHdLoaded(mapMeta.slug) ||
+      Boolean(
+        hdImgRef.current && hdImgRef.current.complete && hdImgRef.current.naturalWidth > 0
+      );
+
+    if (hdAlready) {
+      markMapHdLoaded(mapMeta.slug);
+      setHdReadySlug(mapMeta.slug);
+      setPreviewReadySlug(mapMeta.slug);
+      setSkipPreviewSlug(mapMeta.slug);
+    } else if (previewAlready) {
+      markMapPreviewLoaded(mapMeta.slug);
+      setPreviewReadySlug(mapMeta.slug);
+      setHdReadySlug('');
+      setSkipPreviewSlug('');
+    } else {
+      setPreviewReadySlug('');
+      setHdReadySlug('');
+      setSkipPreviewSlug('');
     }
-  }, [mapMeta.slug, mapMeta.imageUrl]);
+  }, [mapMeta.slug]);
+
+  // Clear pending hover-intent HD prefetch timer on unmount
+  useEffect(() => {
+    return () => {
+      if (hoverPrefetchTimerRef.current !== null) {
+        window.clearTimeout(hoverPrefetchTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Once current HD map is ready, quietly preheat lightweight previews (~30-50 KB) of the clan's top 3 maps
+  useEffect(() => {
+    if (hdReadySlug !== mapMeta.slug) return;
+    const popularSlugs: TacticalMapSlug[] = [];
+    for (const stat of clanMapStats) {
+      const matched = TACTICAL_MAPS.find(
+        (m) => m.mapId === (stat.mapId === 'Erangel_Main' ? 'Baltic_Main' : stat.mapId)
+      );
+      if (matched && matched.slug !== mapMeta.slug && !popularSlugs.includes(matched.slug)) {
+        popularSlugs.push(matched.slug);
+      }
+      if (popularSlugs.length >= 3) break;
+    }
+    for (const fallbackSlug of ['erangel', 'miramar', 'taego'] as const) {
+      if (popularSlugs.length >= 3) break;
+      if (fallbackSlug !== mapMeta.slug && !popularSlugs.includes(fallbackSlug)) {
+        popularSlugs.push(fallbackSlug);
+      }
+    }
+    return scheduleIdleMapPreheat(popularSlugs);
+  }, [hdReadySlug, mapMeta.slug, clanMapStats]);
+
+  const handleMapButtonHoverStart = useCallback(
+    (slug: TacticalMapSlug) => {
+      if (slug === mapMeta.slug) return;
+      prefetchMapPreview(slug);
+      if (hoverPrefetchTimerRef.current !== null) {
+        window.clearTimeout(hoverPrefetchTimerRef.current);
+      }
+      hoverPrefetchTimerRef.current = window.setTimeout(() => {
+        prefetchMapHd(slug);
+      }, 140);
+    },
+    [mapMeta.slug]
+  );
+
+  const handleMapButtonHoverEnd = useCallback(() => {
+    if (hoverPrefetchTimerRef.current !== null) {
+      window.clearTimeout(hoverPrefetchTimerRef.current);
+      hoverPrefetchTimerRef.current = null;
+    }
+  }, []);
 
   // Keyboard shortcuts: Esc clears/exits ruler or fullscreen, M toggles ruler
   useEffect(() => {
@@ -420,7 +522,10 @@ export function TacticalMapPanel({
     };
   }, [rulerStart, effectiveRulerEnd, rulerEnd, mapMeta.sizeMeters, mapMeta.gridCount]);
 
-  const isImgReady = imgLoadedUrl === mapMeta.imageUrl;
+  const isPreviewReady = previewReadySlug === mapMeta.slug;
+  const isHdReady = hdReadySlug === mapMeta.slug;
+  const isAnyImgReady = isPreviewReady || isHdReady;
+  const isTotalImgError = previewError && hdError;
 
   const toggleLayer = (type: TacticalMarkerType) => {
     setEnabledTypes((prev) => ({ ...prev, [type]: !prev[type] }));
@@ -437,7 +542,7 @@ export function TacticalMapPanel({
       {/* Map Selector Bar */}
       <Card className="bento-surface rounded-2xl p-3.5 sm:p-4">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          <div className="-my-1 flex items-center gap-1.5 overflow-x-auto overflow-y-hidden py-1">
             {TACTICAL_MAPS.map((m) => {
               const active = m.slug === mapMeta.slug;
               return (
@@ -446,6 +551,10 @@ export function TacticalMapPanel({
                   size="sm"
                   variant={active ? 'primary' : 'secondary'}
                   onPress={() => onSelectMap(m.slug)}
+                  onMouseEnter={() => handleMapButtonHoverStart(m.slug)}
+                  onMouseLeave={handleMapButtonHoverEnd}
+                  onFocus={() => handleMapButtonHoverStart(m.slug)}
+                  onBlur={handleMapButtonHoverEnd}
                   className="shrink-0 gap-1.5 rounded-full px-3 text-xs"
                 >
                   <span>{m.name}</span>
@@ -622,15 +731,23 @@ export function TacticalMapPanel({
                   : 'cursor-default'
           }`}
         >
-          {/* Loading Overlay */}
-          {!isImgReady && !imgError && (
+          {/* Initial Blocking Loading Overlay (dismisses as soon as ~35KB preview arrives) */}
+          {!isAnyImgReady && !isTotalImgError && (
             <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center gap-2.5 bg-[#0a0f17]/85 backdrop-blur-xs">
               <Spinner size="lg" />
-              <span className="text-xs text-slate-300">正在加载 {mapMeta.name} 高清底图…</span>
+              <span className="text-xs text-slate-300">正在加载 {mapMeta.name} 战术底图…</span>
             </div>
           )}
 
-          {imgError && (
+          {/* Non-blocking subtle badge while HD 2048px upgrades silently over the preview */}
+          {isPreviewReady && !isHdReady && !hdError && (
+            <div className="pointer-events-none absolute right-3 top-3 z-20 inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-[#0c111a]/80 px-2.5 py-1 text-[11px] text-slate-200 shadow-lg backdrop-blur-md">
+              <Spinner size="sm" className="h-3 w-3" />
+              <span>高清底图升级中…</span>
+            </div>
+          )}
+
+          {isTotalImgError && (
             <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 bg-[#0a0f17] px-6 text-center text-xs text-rose-300">
               <span>底图加载失败（{mapMeta.imageUrl}），请刷新重试</span>
             </div>
@@ -645,16 +762,54 @@ export function TacticalMapPanel({
             }}
             className="relative aspect-square h-full max-h-full max-w-full will-change-transform"
           >
-            <img
-              ref={imgRef}
-              key={mapMeta.imageUrl}
-              src={mapMeta.imageUrl}
-              alt={`${mapMeta.name} (${mapMeta.englishName}) 战术底图`}
-              draggable={false}
-              onLoad={() => setImgLoadedUrl(mapMeta.imageUrl)}
-              onError={() => setImgError(true)}
-              className="pointer-events-none block h-full w-full object-contain"
-            />
+            {/* Fast 640px Preview Layer (kept underneath during HD fade for zero flicker; skipped if HD is already cached) */}
+            {skipPreviewSlug !== mapMeta.slug && (
+              <picture
+                key={`preview-${mapMeta.slug}`}
+                className="pointer-events-none absolute inset-0 block h-full w-full"
+              >
+                <source srcSet={mapUrls.previewAvif} type="image/avif" />
+                <img
+                  ref={previewImgRef}
+                  src={mapUrls.previewWebp}
+                  alt={`${mapMeta.name} (${mapMeta.englishName}) 战术底图预览`}
+                  draggable={false}
+                  decoding="async"
+                  fetchPriority="high"
+                  onLoad={() => {
+                    markMapPreviewLoaded(mapMeta.slug);
+                    setPreviewReadySlug(mapMeta.slug);
+                  }}
+                  onError={() => setPreviewError(true)}
+                  className="pointer-events-none block h-full w-full object-contain"
+                />
+              </picture>
+            )}
+
+            {/* Full 2048px HD Layer (AVIF preferred, WebP fallback) — fades cleanly over preview */}
+            <picture
+              key={`hd-${mapMeta.slug}`}
+              className="pointer-events-none relative block h-full w-full"
+            >
+              <source srcSet={mapUrls.hdAvif} type="image/avif" />
+              <img
+                ref={hdImgRef}
+                src={mapUrls.hdWebp}
+                alt={`${mapMeta.name} (${mapMeta.englishName}) 战术底图`}
+                draggable={false}
+                decoding="async"
+                fetchPriority={isPreviewReady ? 'high' : 'auto'}
+                onLoad={() => {
+                  markMapHdLoaded(mapMeta.slug);
+                  setHdReadySlug(mapMeta.slug);
+                  setPreviewReadySlug(mapMeta.slug);
+                }}
+                onError={() => setHdError(true)}
+                className={`pointer-events-none block h-full w-full object-contain ${
+                  skipPreviewSlug === mapMeta.slug ? '' : 'transition-opacity duration-200'
+                } ${isHdReady ? 'opacity-100' : 'opacity-0'}`}
+              />
+            </picture>
 
             {/* Official 1km Grid + Subgrid + Ruler SVG Layer */}
             <svg

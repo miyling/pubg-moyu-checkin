@@ -59,10 +59,25 @@ export interface TacticalMapMeta {
   sizeMeters: number;
   /** Number of 1km x 1km official grid cells along each axis */
   gridCount: number;
+  /** Canonical 2048px WebP base map path (universal fallback) */
   imageUrl: string;
+  /** 2048px AVIF base map path (~45% smaller than WebP) */
+  avifUrl: string;
+  /** 640px fast-loading WebP preview map path */
+  previewImageUrl: string;
+  /** 640px fast-loading AVIF preview map path */
+  previewAvifUrl: string;
   tagline: string;
   secretLabel?: string;
   secretTip?: string;
+}
+
+/** Bump when base map images are regenerated to cleanly bust long-term browser caches */
+export const TACTICAL_MAP_ASSET_VERSION = '20261223';
+
+export function withMapAssetVersion(assetPath: string): string {
+  const sep = assetPath.includes('?') ? '&' : '?';
+  return `${assetPath}${sep}v=${TACTICAL_MAP_ASSET_VERSION}`;
 }
 
 export interface MarkerTypeMeta {
@@ -170,6 +185,9 @@ export const TACTICAL_MAPS: readonly TacticalMapMeta[] = [
     sizeMeters: 8000,
     gridCount: 8,
     imageUrl: '/maps/erangel.webp',
+    avifUrl: '/maps/erangel.avif',
+    previewImageUrl: '/maps/erangel.preview.webp',
+    previewAvifUrl: '/maps/erangel.preview.avif',
     tagline: '8×8 km 经典海岛 · 地下密室 / 固定与随机刷车 / 刷船 / 滑翔机',
     secretLabel: '地下密室',
     secretTip: '需拾取艾伦格密室钥匙开启木门进入地下室',
@@ -182,6 +200,9 @@ export const TACTICAL_MAPS: readonly TacticalMapMeta[] = [
     sizeMeters: 8000,
     gridCount: 8,
     imageUrl: '/maps/miramar.webp',
+    avifUrl: '/maps/miramar.avif',
+    previewImageUrl: '/maps/miramar.preview.webp',
+    previewAvifUrl: '/maps/miramar.preview.avif',
     tagline: '8×8 km 沙漠 · 密室 / 固定与随机刷车 / 黄金跑车 / 刷船 / 滑翔机',
     secretLabel: '沙漠密室',
     secretTip: '需拾取密室钥匙开启，适合中前期补充三级套与药品',
@@ -194,6 +215,9 @@ export const TACTICAL_MAPS: readonly TacticalMapMeta[] = [
     sizeMeters: 8000,
     gridCount: 8,
     imageUrl: '/maps/taego.webp',
+    avifUrl: '/maps/taego.avif',
+    previewImageUrl: '/maps/taego.preview.webp',
+    previewAvifUrl: '/maps/taego.preview.avif',
     tagline: '8×8 km 泰戈 · 钥匙密室 / 固定与随机刷车 / 刷船 / 滑翔机',
     secretLabel: '泰戈密室',
     secretTip: '需泰戈密室钥匙开门，内含自救器、紧急呼救器与高级枪械',
@@ -206,6 +230,9 @@ export const TACTICAL_MAPS: readonly TacticalMapMeta[] = [
     sizeMeters: 8000,
     gridCount: 8,
     imageUrl: '/maps/vikendi.webp',
+    avifUrl: '/maps/vikendi.avif',
+    previewImageUrl: '/maps/vikendi.preview.webp',
+    previewAvifUrl: '/maps/vikendi.preview.avif',
     tagline: '8×8 km 雪地 · 安全密室 / 熊洞 / 实验室 / 固定与随机刷车 / 刷船',
     secretLabel: '安全密室',
     secretTip: '需雪地安全密钥开启；熊洞可用手雷或载具冲破木障进入',
@@ -218,6 +245,9 @@ export const TACTICAL_MAPS: readonly TacticalMapMeta[] = [
     sizeMeters: 8000,
     gridCount: 8,
     imageUrl: '/maps/deston.webp',
+    avifUrl: '/maps/deston.avif',
+    previewImageUrl: '/maps/deston.preview.webp',
+    previewAvifUrl: '/maps/deston.preview.avif',
     tagline: '8×8 km 帝斯顿 · 安全密钥门 / 固定与随机刷车 / 气垫船 / 滑翔机',
     secretLabel: '安全密钥门',
     secretTip: '需帝斯顿安全密钥卡开启，高楼区域可配合升降器快速撤离',
@@ -230,6 +260,9 @@ export const TACTICAL_MAPS: readonly TacticalMapMeta[] = [
     sizeMeters: 8000,
     gridCount: 8,
     imageUrl: '/maps/rondo.webp',
+    avifUrl: '/maps/rondo.avif',
+    previewImageUrl: '/maps/rondo.preview.webp',
+    previewAvifUrl: '/maps/rondo.preview.avif',
     tagline: '8×8 km 荣都 · 密室 / 固定与随机刷车 / 电动巴士 / 刷船 / 滑翔机',
     secretLabel: '荣都密室',
     secretTip: '需密室钥匙开启，注意部分高价值点位可能存在守卫',
@@ -242,6 +275,9 @@ export const TACTICAL_MAPS: readonly TacticalMapMeta[] = [
     sizeMeters: 4000,
     gridCount: 4,
     imageUrl: '/maps/sanhok.webp',
+    avifUrl: '/maps/sanhok.avif',
+    previewImageUrl: '/maps/sanhok.preview.webp',
+    previewAvifUrl: '/maps/sanhok.preview.avif',
     tagline: '4×4 km 雨林 · 洞穴固定摩托 / 随机刷车 / 刷船 / 战术测距',
   },
   {
@@ -252,6 +288,9 @@ export const TACTICAL_MAPS: readonly TacticalMapMeta[] = [
     sizeMeters: 3000,
     gridCount: 3,
     imageUrl: '/maps/paramo.webp',
+    avifUrl: '/maps/paramo.avif',
+    previewImageUrl: '/maps/paramo.preview.webp',
+    previewAvifUrl: '/maps/paramo.preview.avif',
     tagline: '3×3 km 火山高地 · 钥匙密室 / 山地摩托随机刷点',
     secretLabel: '密室',
     secretTip: '需帕拉莫密室钥匙开启，必出高级补给与应急救援套件',
@@ -264,6 +303,9 @@ export const TACTICAL_MAPS: readonly TacticalMapMeta[] = [
     sizeMeters: 2000,
     gridCount: 2,
     imageUrl: '/maps/karakin.webp',
+    avifUrl: '/maps/karakin.avif',
+    previewImageUrl: '/maps/karakin.preview.webp',
+    previewAvifUrl: '/maps/karakin.preview.avif',
     tagline: '2×2 km 荒漠小岛 · 地下掩体入口与战术测距',
   },
 ];

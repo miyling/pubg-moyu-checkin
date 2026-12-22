@@ -18,6 +18,7 @@ const MIME_TYPES: Record<string, string> = {
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.webp': 'image/webp',
+  '.avif': 'image/avif',
   '.ico': 'image/x-icon',
   '.woff': 'font/woff',
   '.woff2': 'font/woff2',
@@ -92,7 +93,7 @@ function createStaticAssetsFetcher(clientDir: string): Fetcher {
       const cacheControl = isHashedAsset
         ? 'public, max-age=31536000, immutable'
         : isStaticMapAsset
-          ? 'public, max-age=604800'
+          ? 'public, max-age=2592000, stale-while-revalidate=86400'
           : 'no-cache';
 
       const headers = new Headers({

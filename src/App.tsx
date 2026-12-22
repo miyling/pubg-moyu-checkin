@@ -16,6 +16,7 @@ import { MemberRoster, type SortKey } from './components/MemberRoster';
 import { PurgeExportModal } from './components/PurgeExportModal';
 import { TacticalLoader } from './components/TacticalLoader';
 import { TacticalMapPanel } from './components/TacticalMapPanel';
+import { prefetchMapPreview } from './lib/map-assets';
 
 type MainTab = 'roster' | 'feed' | 'analytics' | 'maps' | 'admin';
 
@@ -288,7 +289,12 @@ export default function App() {
                     <Tabs.Indicator />
                   </Tabs.Tab>
 
-                  <Tabs.Tab id="maps" className="gap-1.5 whitespace-nowrap px-4 py-2 text-xs sm:text-sm">
+                  <Tabs.Tab
+                    id="maps"
+                    onMouseEnter={() => prefetchMapPreview(selectedTacticalMap)}
+                    onFocus={() => prefetchMapPreview(selectedTacticalMap)}
+                    className="gap-1.5 whitespace-nowrap px-4 py-2 text-xs sm:text-sm"
+                  >
                     <Compass className="h-4 w-4 shrink-0" />
                     <span>战术地图</span>
                     <Tabs.Indicator />
@@ -342,6 +348,7 @@ export default function App() {
                   refreshSignal={auditSignal}
                   onSelectMember={setSelectedMemberId}
                   onOpenTacticalMap={(slug) => {
+                    prefetchMapPreview(slug);
                     setSelectedTacticalMap(slug);
                     setActiveTab('maps');
                   }}

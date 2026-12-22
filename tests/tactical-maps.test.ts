@@ -91,13 +91,37 @@ describe('tactical map math, coordinates, and mortar range helpers', () => {
 });
 
 describe('tactical map asset & marker dataset integrity', () => {
-  it('ensures every tactical map has an existing WebP base map in public/maps/', () => {
+  it('ensures every tactical map has HD & preview WebP/AVIF assets and cache headers configured', () => {
     for (const map of TACTICAL_MAPS) {
-      const diskPath = path.resolve(process.cwd(), 'public', map.imageUrl.replace(/^\/+/, ''));
-      expect(fs.existsSync(diskPath), `Missing map asset ${diskPath}`).toBe(true);
-      const stat = fs.statSync(diskPath);
-      expect(stat.size).toBeGreaterThan(50_000);
+      const hdWebp = path.resolve(process.cwd(), 'public', map.imageUrl.replace(/^\/+/, ''));
+      const hdAvif = path.resolve(process.cwd(), 'public', map.avifUrl.replace(/^\/+/, ''));
+      const prevWebp = path.resolve(process.cwd(), 'public', map.previewImageUrl.replace(/^\/+/, ''));
+      const prevAvif = path.resolve(process.cwd(), 'public', map.previewAvifUrl.replace(/^\/+/, ''));
+
+      for (const filePath of [hdWebp, hdAvif, prevWebp, prevAvif]) {
+        expect(fs.existsSync(filePath), `Missing map asset ${filePath}`).toBe(true);
+      }
+
+      const hdWebpSize = fs.statSync(hdWebp).size;
+      const hdAvifSize = fs.statSync(hdAvif).size;
+      const prevWebpSize = fs.statSync(prevWebp).size;
+      const prevAvifSize = fs.statSync(prevAvif).size;
+
+      expect(hdWebpSize).toBeGreaterThan(50_000);
+      expect(hdAvifSize).toBeGreaterThan(50_000);
+      expect(hdAvifSize).toBeLessThan(hdWebpSize);
+      expect(prevWebpSize).toBeGreaterThan(10_000);
+      expect(prevWebpSize).toBeLessThan(100_000);
+      expect(prevAvifSize).toBeGreaterThan(10_000);
+      expect(prevAvifSize).toBeLessThan(prevWebpSize);
     }
+
+    const headersPath = path.resolve(process.cwd(), 'public', '_headers');
+    expect(fs.existsSync(headersPath)).toBe(true);
+    const headersText = fs.readFileSync(headersPath, 'utf8');
+    expect(headersText).toContain('/maps/*.avif');
+    expect(headersText).toContain('/maps/*.webp');
+    expect(headersText).toContain('max-age=2592000');
   });
 
   it('ensures every marker has valid type, unique id, and normalized [0..1] coordinates', () => {

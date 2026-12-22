@@ -1,0 +1,10 @@
+# Long-term caching for tactical map base assets (cache-busted via ?v= query param)
+/maps/*.avif
+  Cache-Control: public, max-age=2592000, stale-while-revalidate=86400
+
+/maps/*.webp
+  Cache-Control: public, max-age=2592000, stale-while-revalidate=86400
+
+# Vite content-hashed static bundles
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
