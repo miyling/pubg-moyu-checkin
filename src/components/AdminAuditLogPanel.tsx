@@ -519,7 +519,7 @@ export function AdminAuditLogPanel({
           value={searchInput}
           onChange={setSearchInput}
           aria-label="搜索操作日志"
-          className="w-full sm:max-w-sm"
+          className="w-full sm:max-w-sm lg:max-w-md"
         >
           <SearchField.Group>
             <SearchField.SearchIcon />
@@ -746,14 +746,14 @@ export function AdminAuditLogPanel({
                         <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
                           操作上下文
                         </div>
-                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
                           {metaEntries.map(([key, val]) => {
                             const label = META_LABELS[key] ?? key;
                             if (Array.isArray(val)) {
                               return (
                                 <div
                                   key={key}
-                                  className="rounded-lg border border-slate-900/[0.07] bg-white/70 px-2.5 py-2 sm:col-span-2 lg:col-span-3 dark:border-white/[0.06] dark:bg-white/[0.025]"
+                                  className="rounded-lg border border-slate-900/[0.07] bg-white/70 px-2.5 py-2 sm:col-span-2 lg:col-span-3 2xl:col-span-4 dark:border-white/[0.06] dark:bg-white/[0.025]"
                                 >
                                   <div className="mb-1 text-[11px] text-slate-500 dark:text-slate-400">
                                     {label} ({val.length})

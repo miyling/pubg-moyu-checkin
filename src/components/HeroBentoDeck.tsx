@@ -168,7 +168,7 @@ export function HeroBentoDeck({
   ];
 
   return (
-    <section className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+    <section className="grid grid-cols-1 gap-4 xl:grid-cols-12 2xl:gap-5">
       {/* Bento 1: Clan Readiness Ring + Interactive Health Spectrum */}
       <Card className="bento-surface bento-gold-top flex flex-col justify-between rounded-2xl p-5 xl:col-span-4">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
@@ -386,7 +386,7 @@ export function HeroBentoDeck({
                     fill={isDark ? '#10B981' : '#059669'}
                     fillOpacity={isDark ? 0.78 : 0.8}
                     radius={[4, 4, 0, 0]}
-                    maxBarSize={14}
+                    maxBarSize={18}
                   />
                   <Area
                     type="monotone"

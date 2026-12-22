@@ -171,7 +171,7 @@ export function ClanFeedPanel({ events, onSelectMember }: ClanFeedPanelProps) {
           暂无该分类下的战队动态，完成同步后会自动记录吃鸡战报与成员变动事件。
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className="grid grid-cols-1 gap-3 2xl:grid-cols-2">
           {visible.map((ev) => {
             const st = EVENT_STYLE[ev.eventType] ?? EVENT_STYLE.renamed;
             const mapLabel = typeof ev.meta.mapLabel === 'string' ? ev.meta.mapLabel : '';

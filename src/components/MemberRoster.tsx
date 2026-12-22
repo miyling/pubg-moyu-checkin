@@ -81,7 +81,7 @@ function UrgencyMeter({ member }: { member: MemberSummaryDTO }) {
   const pct = Math.min(100, Math.max(6, Math.round((days / 30) * 100)));
   const meta = STATUS_META[member.status];
   return (
-    <div className="mt-1.5 h-1 w-24 overflow-hidden rounded-full bg-slate-900/10 dark:bg-white/[0.08]">
+    <div className="mt-1.5 h-1 w-24 2xl:w-28 overflow-hidden rounded-full bg-slate-900/10 dark:bg-white/[0.08]">
       <div
         className={`h-full rounded-full transition-all duration-300 ${meta.barClass}`}
         style={{ width: `${pct}%` }}
@@ -529,14 +529,14 @@ export function MemberRoster({
                   </Checkbox>
                 </th>
               )}
-              <th className="px-4 py-3">成员 / 备注</th>
-              <th className="px-4 py-3">活跃状态</th>
-              <th className="px-4 py-3">已连续未活跃</th>
-              <th className="px-4 py-3">最后对局</th>
-              <th className="px-4 py-3">近 14 天节奏</th>
-              <th className="px-4 py-3">贡献分</th>
-              <th className="px-4 py-3">14天 场次 / 开黑 / 时长</th>
-              {isAdmin && <th className="w-[84px] px-2 py-3 text-right">私密管理</th>}
+              <th className="whitespace-nowrap px-4 py-3">成员 / 备注</th>
+              <th className="whitespace-nowrap px-4 py-3">活跃状态</th>
+              <th className="whitespace-nowrap px-4 py-3">已连续未活跃</th>
+              <th className="whitespace-nowrap px-4 py-3">最后对局</th>
+              <th className="whitespace-nowrap px-4 py-3">近 14 天节奏</th>
+              <th className="whitespace-nowrap px-4 py-3">贡献分</th>
+              <th className="whitespace-nowrap px-4 py-3">14天 场次 / 开黑 / 时长</th>
+              {isAdmin && <th className="w-[84px] whitespace-nowrap px-2 py-3 text-right">私密管理</th>}
               <th className="w-10 px-3 py-3" />
             </tr>
           </thead>
@@ -626,7 +626,7 @@ export function MemberRoster({
                     >
                       {m.score.total}
                     </div>
-                    <div className="mt-1 h-1.5 w-20 overflow-hidden rounded-full bg-slate-900/10 dark:bg-white/[0.07]">
+                    <div className="mt-1 h-1.5 w-20 2xl:w-24 overflow-hidden rounded-full bg-slate-900/10 dark:bg-white/[0.07]">
                       <div
                         className="h-full rounded-full bg-gradient-to-r from-amber-500 to-yellow-400 dark:to-yellow-300"
                         style={{ width: `${scorePct}%` }}

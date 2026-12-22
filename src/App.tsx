@@ -224,7 +224,7 @@ export default function App() {
       {splashMounted && <TacticalLoader exiting={splashExiting} />}
       {data && (
         <div className="app-canvas dashboard-reveal">
-          <div className="mx-auto max-w-[1440px] space-y-5 px-4 py-4 sm:space-y-6 sm:px-6 sm:py-6">
+          <div className="w-full space-y-5 px-4 py-4 sm:space-y-6 sm:px-6 sm:py-6 lg:px-8 2xl:px-10">
             <AppHeader
               clans={data.clans}
               config={data.config}

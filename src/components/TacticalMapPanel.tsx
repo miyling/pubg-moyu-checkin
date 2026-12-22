@@ -611,7 +611,7 @@ export function TacticalMapPanel({
           onPointerCancel={handlePointerUp}
           onPointerLeave={handlePointerLeave}
           className={`relative flex w-full select-none items-center justify-center overflow-hidden bg-[#0a0f17] touch-none ${
-            expanded ? 'h-full min-h-[420px]' : 'h-[540px] sm:h-[640px] lg:h-[720px]'
+            expanded ? 'h-full min-h-[420px]' : 'h-[540px] sm:h-[640px] lg:h-[720px] 2xl:h-[min(78vh,860px)]'
           } ${
             rulerMode
               ? 'cursor-crosshair'

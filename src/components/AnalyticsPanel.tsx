@@ -322,7 +322,7 @@ export function AnalyticsPanel({
 
       {/* Row 1: Trend Chart + Golden Squad Pairs */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        <Card className="bento-surface flex flex-col gap-4 rounded-2xl p-5 sm:p-6 lg:col-span-7">
+        <Card className="bento-surface flex flex-col gap-4 rounded-2xl p-5 sm:p-6 lg:col-span-7 2xl:col-span-8">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="space-y-1">
               <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
@@ -423,7 +423,7 @@ export function AnalyticsPanel({
         </Card>
 
         {/* Golden Squad Pairs */}
-        <Card className="bento-surface flex flex-col gap-4 rounded-2xl p-5 sm:p-6 lg:col-span-5">
+        <Card className="bento-surface flex flex-col gap-4 rounded-2xl p-5 sm:p-6 lg:col-span-5 2xl:col-span-4">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
               <Flame className="h-4 w-4 text-amber-500 dark:text-amber-400" />
@@ -477,7 +477,7 @@ export function AnalyticsPanel({
 
       {/* Row 2: 7x24 Schedule Heatmap + Map Preference Stats */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        <Card className="bento-surface flex flex-col gap-4 rounded-2xl p-5 sm:p-6 lg:col-span-7">
+        <Card className="bento-surface flex flex-col gap-4 rounded-2xl p-5 sm:p-6 lg:col-span-7 2xl:col-span-8">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="space-y-1">
               <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
@@ -638,7 +638,7 @@ export function AnalyticsPanel({
         </Card>
 
         {/* Map Preferences & Win Rates */}
-        <Card className="bento-surface flex flex-col gap-3.5 rounded-2xl p-5 sm:p-6 lg:col-span-5">
+        <Card className="bento-surface flex flex-col gap-3.5 rounded-2xl p-5 sm:p-6 lg:col-span-5 2xl:col-span-4">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
               <MapIcon className="h-4 w-4 text-amber-500 dark:text-amber-400" />
