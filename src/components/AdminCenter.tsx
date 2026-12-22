@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Button,
   Card,
@@ -24,11 +24,14 @@ import {
   SearchCheck,
   Settings,
   Shield,
+  Square,
   Star,
   Trash2,
+  Upload,
   UserPlus,
   X,
 } from 'lucide-react';
+import { isExemptionExpired } from '../../shared/member-exemption';
 import type {
   ClanConfigDTO,
   ClanListItemDTO,
@@ -41,6 +44,29 @@ import { formatDateTime } from '../lib/format';
 import { AdminAuditLogPanel } from './AdminAuditLogPanel';
 import { AdminMapMarkersSyncCard } from './AdminMapMarkersSyncCard';
 import { ClanShield } from './ClanShield';
+
+const IMPORT_CHUNK_SIZE = 30;
+
+interface ParsedImportLine {
+  raw: string;
+  name: string;
+}
+
+function parseUniqueImportLines(text: string): ParsedImportLine[] {
+  const seen = new Set<string>();
+  const out: ParsedImportLine[] = [];
+  for (const line of text.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const first = trimmed.split(/[,\t，|]/)[0]?.trim() ?? '';
+    if (!first) continue;
+    const key = first.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ raw: trimmed, name: first });
+  }
+  return out;
+}
 
 interface AdminCenterProps {
   isAdmin: boolean;
@@ -99,15 +125,28 @@ export function AdminCenter({
 
   const [importText, setImportText] = useState('');
   const [importing, setImporting] = useState(false);
+  const [importProgress, setImportProgress] = useState(0);
+  const [importStatusMsg, setImportStatusMsg] = useState('');
   const [importSummary, setImportSummary] = useState('');
+  const [lastNotFoundNames, setLastNotFoundNames] = useState<string[]>([]);
+  const importAbortRef = useRef(false);
+  const importFileRef = useRef<HTMLInputElement | null>(null);
 
   const [syncing, setSyncing] = useState(false);
   const [syncProgress, setSyncProgress] = useState(0);
   const [syncStatusMsg, setSyncStatusMsg] = useState('');
+  const [resumeForceState, setResumeForceState] = useState<{
+    forceBefore: string;
+    remaining: number;
+  } | null>(null);
+  const syncAbortRef = useRef(false);
   const [syncRuns, setSyncRuns] = useState<SyncRunDTO[]>([]);
   const [discovered, setDiscovered] = useState<DiscoveredTeammateDTO[]>([]);
   const [checkingDiscovered, setCheckingDiscovered] = useState(false);
   const [adoptingId, setAdoptingId] = useState<string | null>(null);
+  const [discoveredBatchBusy, setDiscoveredBatchBusy] = useState(false);
+  const [confirmDismissOutsiders, setConfirmDismissOutsiders] = useState(false);
+  const [exemptBusyId, setExemptBusyId] = useState<string | null>(null);
 
   // Threshold & score weight form
   const [activeDays, setActiveDays] = useState(String(config.activeDaysThreshold));
@@ -123,6 +162,21 @@ export function AdminCenter({
   const activeClanMemberIds = useMemo(() => new Set(memberAccountIds), [memberAccountIds]);
   const bumpAuditRefresh = useCallback(() => setAuditRefreshTick((n) => n + 1), []);
 
+  const parsedImportLines = useMemo(() => parseUniqueImportLines(importText), [importText]);
+  const importChunkCount = Math.ceil(parsedImportLines.length / IMPORT_CHUNK_SIZE);
+
+  const discoveredStats = useMemo(() => {
+    const inBound = discovered.filter((d) => d.inBoundClan);
+    const outsiders = discovered.filter((d) => Boolean(d.checkedAt) && !d.inBoundClan);
+    const unchecked = discovered.filter((d) => !d.checkedAt);
+    return { inBound, outsiders, unchecked };
+  }, [discovered]);
+
+  const expiredProtectedMembers = useMemo(
+    () => protectedMembers.filter((pm) => isExemptionExpired(pm.exemptUntil)),
+    [protectedMembers]
+  );
+
   useEffect(() => {
     setManualClanId(config.clanId);
     setEditClanName(config.clanName);
@@ -136,8 +190,21 @@ export function AdminCenter({
     setSquadW(String(config.scoreSquadBonus));
     setShowFunBoard(config.showFunBoard);
     setImportSummary('');
+    setLastNotFoundNames([]);
     setConfirmDeleteId(null);
+    setConfirmDismissOutsiders(false);
   }, [config]);
+
+  useEffect(() => {
+    setResumeForceState(null);
+  }, [config.id]);
+
+  useEffect(() => {
+    return () => {
+      importAbortRef.current = true;
+      syncAbortRef.current = true;
+    };
+  }, []);
 
   const loadAdminAux = useCallback(async () => {
     if (!isAdmin) return;
@@ -285,60 +352,175 @@ export function AdminCenter({
     }
   }
 
+  function handleImportFileSelected(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const content = typeof reader.result === 'string' ? reader.result : '';
+      if (!content.trim()) {
+        toast.warning('所选文件内容为空');
+        return;
+      }
+      setImportText((prev) => (prev.trim() ? `${prev.trim()}\n${content.trim()}` : content.trim()));
+      const count = parseUniqueImportLines(content).length;
+      toast.success(`已载入 ${file.name}（识别 ${count} 个唯一游戏 ID）`);
+    };
+    reader.onerror = () => toast.danger('读取文件失败');
+    reader.readAsText(file, 'utf-8');
+  }
+
   async function handleImportMembers() {
-    const lines = importText
-      .split(/\r?\n/)
-      .map((s) => s.trim())
-      .filter(Boolean);
-    if (lines.length === 0) {
+    const initialQueue = parseUniqueImportLines(importText);
+    if (initialQueue.length === 0) {
       toast.warning('请先输入至少一个 PUBG Steam 游戏 ID');
       return;
     }
+
+    importAbortRef.current = false;
     setImporting(true);
     setImportSummary('');
+    setLastNotFoundNames([]);
+    setImportProgress(5);
+
+    const totalCount = initialQueue.length;
+    const totalBatches = Math.max(1, Math.ceil(totalCount / IMPORT_CHUNK_SIZE));
+    const totalAdded: string[] = [];
+    const totalUpdated: string[] = [];
+    const totalNotFound: string[] = [];
+    let totalMatchesQueued = 0;
+    let remaining: ParsedImportLine[] = [...initialQueue];
+    let batchNo = 0;
+    let stoppedByUser = false;
+    let failedMsg = '';
+
     try {
-      const res = await api.importMembers(lines, config.id);
-      const parts = [
-        `新增 ${res.added.length} 人`,
-        res.updated.length > 0 ? `更新 ${res.updated.length} 人` : '',
-        res.matchesQueued > 0 ? `入队 ${res.matchesQueued} 场待解析对局` : '',
-        res.notFound.length > 0 ? `未找到：${res.notFound.join(', ')}` : '',
-        res.rateLimited ? '触发限流，剩余请稍后继续' : '',
-      ].filter(Boolean);
-      const msg = parts.join(' · ');
-      setImportSummary(msg);
-      bumpAuditRefresh();
-      if (res.added.length > 0 || res.updated.length > 0) {
-        setImportText('');
-        toast.success(msg);
-        await onDataChanged();
-        await loadAdminAux();
-      } else {
-        toast.warning(msg);
+      while (remaining.length > 0 && !importAbortRef.current) {
+        batchNo++;
+        const chunk = remaining.slice(0, IMPORT_CHUNK_SIZE);
+        const tail = remaining.slice(IMPORT_CHUNK_SIZE);
+        const processedBefore = totalCount - remaining.length;
+        setImportStatusMsg(
+          `正在导入第 ${Math.min(batchNo, totalBatches)}/${Math.max(batchNo, totalBatches)} 批（${processedBefore + 1}–${processedBefore + chunk.length} / ${totalCount}）…`
+        );
+
+        const res = await api.importMembers(
+          chunk.map((item) => item.raw),
+          config.id,
+          { batchIndex: batchNo, totalBatches: Math.max(batchNo, totalBatches) }
+        );
+
+        totalAdded.push(...res.added);
+        totalUpdated.push(...res.updated);
+        totalNotFound.push(...res.notFound);
+        totalMatchesQueued += res.matchesQueued;
+
+        const skippedLower = new Set((res.skipped ?? []).map((n) => n.toLowerCase()));
+        const skippedInChunk = chunk.filter((item) => skippedLower.has(item.name.toLowerCase()));
+        remaining = [...skippedInChunk, ...tail];
+
+        const doneCount = totalCount - remaining.length;
+        setImportProgress(Math.min(99, Math.max(8, Math.round((doneCount / totalCount) * 100))));
+
+        if (res.rateLimited && remaining.length > 0) {
+          const nowSec = Math.floor(Date.now() / 1000);
+          const waitSec =
+            res.rateLimitReset && res.rateLimitReset > nowSec
+              ? Math.min(68, Math.max(5, res.rateLimitReset - nowSec + 2))
+              : 62;
+          for (let sec = waitSec; sec > 0; sec--) {
+            if (importAbortRef.current) {
+              stoppedByUser = true;
+              break;
+            }
+            setImportStatusMsg(
+              `触发 PUBG 10 RPM 限流，${sec} 秒后自动继续剩余 ${remaining.length} 人（已完成 ${doneCount}/${totalCount}）…`
+            );
+            await new Promise((resolve) => window.setTimeout(resolve, 1000));
+          }
+          if (stoppedByUser) break;
+        }
       }
+      if (importAbortRef.current) stoppedByUser = true;
     } catch (err) {
-      toast.danger(err instanceof Error ? err.message : '导入失败');
+      failedMsg = err instanceof Error ? err.message : '导入失败';
+      toast.danger(failedMsg);
     } finally {
       setImporting(false);
+      setImportProgress(remaining.length === 0 ? 100 : Math.round(((totalCount - remaining.length) / totalCount) * 100));
+      setImportStatusMsg('');
+    }
+
+    const parts = [
+      `新增 ${totalAdded.length} 人`,
+      totalUpdated.length > 0 ? `更新 ${totalUpdated.length} 人` : '',
+      totalMatchesQueued > 0 ? `入队 ${totalMatchesQueued} 场待解析对局` : '',
+      totalNotFound.length > 0
+        ? `未找到 ${totalNotFound.length} 人：${totalNotFound.slice(0, 8).join(', ')}${totalNotFound.length > 8 ? ' 等' : ''}`
+        : '',
+      remaining.length > 0 ? `剩余 ${remaining.length} 人已保留在输入框` : '',
+      stoppedByUser ? '已手动停止' : '',
+      failedMsg ? `中断原因：${failedMsg}` : '',
+    ].filter(Boolean);
+    const msg = parts.join(' · ');
+    setImportSummary(msg);
+    setLastNotFoundNames(totalNotFound);
+
+    if (remaining.length > 0) {
+      setImportText(remaining.map((item) => item.raw).join('\n'));
+    } else if (totalAdded.length > 0 || totalUpdated.length > 0) {
+      setImportText('');
+    }
+
+    if (totalAdded.length > 0 || totalUpdated.length > 0) {
+      bumpAuditRefresh();
+      if (!failedMsg) {
+        if (remaining.length > 0) toast.warning(msg);
+        else toast.success(msg);
+      }
+      await onDataChanged();
+      await loadAdminAux();
+    } else if (!failedMsg) {
+      toast.warning(msg);
     }
   }
 
-  async function handleRunIncrementalSync(forcePlayers = false, scope: 'clan' | 'all' = 'clan') {
+  async function handleRunIncrementalSync(
+    forcePlayers = false,
+    scope: 'clan' | 'all' = 'clan',
+    resumeCursor?: string
+  ) {
     if (syncing) return;
+    syncAbortRef.current = false;
     setSyncing(true);
-    setSyncProgress(12);
-    setSyncStatusMsg(scope === 'all' ? '正在启动全站多战队同步…' : `正在同步「${config.clanName}」…`);
+    setSyncProgress(10);
+    setSyncStatusMsg(
+      resumeCursor
+        ? `正在继续刷新「${config.clanName}」剩余成员…`
+        : scope === 'all'
+          ? '正在启动全站多战队同步…'
+          : `正在同步「${config.clanName}」…`
+    );
     try {
       let totalPlayers = 0;
       let totalFetched = 0;
       let totalEvents = 0;
+      let lastStaleRemaining = 0;
+      let latestPct = 10;
 
-      // Capture a single force cutoff so multi-step force refresh advances across the clan without re-syncing fresh rows
-      const forceBefore = forcePlayers ? new Date().toISOString() : undefined;
+      // Preserve force cutoff when resuming, or capture one fresh cutoff for a new force pass
+      const forceBefore = forcePlayers ? resumeCursor || new Date().toISOString() : undefined;
+      const maxSteps = forcePlayers
+        ? Math.min(15, Math.max(6, Math.ceil(Math.max(memberCount, 10) / 10) + 1))
+        : 6;
 
-      // Loop up to 6 steps per click so queue drains rapidly while staying within CF limits
-      for (let step = 1; step <= 6; step++) {
-        setSyncStatusMsg(`正在同步第 ${step} 批数据…`);
+      for (let step = 1; step <= maxSteps; step++) {
+        if (syncAbortRef.current) {
+          setSyncStatusMsg('已手动停止同步');
+          break;
+        }
+        setSyncStatusMsg(`正在同步第 ${step}/${maxSteps} 批数据…`);
         const res = await api.runSyncStep({
           forcePlayers,
           forceBefore,
@@ -349,10 +531,13 @@ export function AdminCenter({
         totalPlayers += res.playersSynced;
         totalFetched += res.matchesFetched;
         totalEvents += res.eventsCreated;
+        lastStaleRemaining = res.staleMembersRemaining;
+
         const pct =
           res.pendingMatchesRemaining === 0 && res.staleMembersRemaining === 0
             ? 100
-            : Math.min(92, step * 16 + 10);
+            : Math.min(94, Math.round((step / maxSteps) * 85) + 10);
+        latestPct = pct;
         setSyncProgress(pct);
         setSyncStatusMsg(res.message);
 
@@ -369,11 +554,19 @@ export function AdminCenter({
         }
       }
 
-      setSyncProgress(100);
+      if (forcePlayers && scope === 'clan' && forceBefore) {
+        if (lastStaleRemaining > 0) {
+          setResumeForceState({ forceBefore, remaining: lastStaleRemaining });
+        } else {
+          setResumeForceState(null);
+        }
+      }
+
+      setSyncProgress(lastStaleRemaining === 0 ? 100 : latestPct);
       toast.success(
         `同步完成：更新成员 ${totalPlayers}，解析对局 ${totalFetched}${
           totalEvents > 0 ? `，合成动态 ${totalEvents} 条` : ''
-        }`
+        }${lastStaleRemaining > 0 && forcePlayers ? `（剩余 ${lastStaleRemaining} 人可继续刷新）` : ''}`
       );
       await onDataChanged();
       await loadAdminAux();
@@ -413,15 +606,99 @@ export function AdminCenter({
 
   async function handleCheckDiscovered() {
     setCheckingDiscovered(true);
+    setConfirmDismissOutsiders(false);
     try {
       const res = await api.checkDiscoveredClan(config.id);
-      toast.success(`已检测 ${res.checked} 位疑似队友的战队归属`);
+      const tail =
+        res.uncheckedRemaining > 0
+          ? `（还有 ${res.uncheckedRemaining} 位未检测）`
+          : '（全部候选均已检测）';
+      toast.success(
+        `已完成 ${res.checked} 位归属检测${res.inBoundCount > 0 ? `，命中 ${res.inBoundCount} 名本队成员` : ''} ${tail}`
+      );
       bumpAuditRefresh();
       await loadAdminAux();
     } catch (err) {
       toast.danger(err instanceof Error ? err.message : '检测失败');
     } finally {
       setCheckingDiscovered(false);
+    }
+  }
+
+  async function handleBatchAdoptInBound() {
+    if (discoveredBatchBusy || discoveredStats.inBound.length === 0) return;
+    setDiscoveredBatchBusy(true);
+    try {
+      const res = await api.batchDiscovered({ action: 'adopt', mode: 'in_bound' }, config.id);
+      toast.success(`已一键采纳 ${res.count} 名本战队成员加入监控名单`);
+      await onDataChanged();
+      await loadAdminAux();
+      bumpAuditRefresh();
+    } catch (err) {
+      toast.danger(err instanceof Error ? err.message : '批量采纳失败');
+    } finally {
+      setDiscoveredBatchBusy(false);
+    }
+  }
+
+  async function handleBatchDismissOutsiders() {
+    if (discoveredBatchBusy || discoveredStats.outsiders.length === 0) return;
+    if (!confirmDismissOutsiders) {
+      setConfirmDismissOutsiders(true);
+      return;
+    }
+    setDiscoveredBatchBusy(true);
+    try {
+      const res = await api.batchDiscovered({ action: 'dismiss', mode: 'outsiders' }, config.id);
+      toast.success(`已批量忽略 ${res.count} 名已确认非本队路人`);
+      setConfirmDismissOutsiders(false);
+      await loadAdminAux();
+      bumpAuditRefresh();
+    } catch (err) {
+      toast.danger(err instanceof Error ? err.message : '批量忽略失败');
+    } finally {
+      setDiscoveredBatchBusy(false);
+    }
+  }
+
+  async function handleCancelProtectedMember(accountId: string, name: string) {
+    if (exemptBusyId) return;
+    setExemptBusyId(accountId);
+    try {
+      await api.updateMember(
+        accountId,
+        { isExempt: false, exemptReason: '', exemptUntil: '' },
+        config.id
+      );
+      toast.success(`已取消 ${name} 的免清保护`);
+      bumpAuditRefresh();
+      await onDataChanged();
+    } catch (err) {
+      toast.danger(err instanceof Error ? err.message : '取消保护失败');
+    } finally {
+      setExemptBusyId(null);
+    }
+  }
+
+  async function handleClearExpiredExemptions() {
+    if (exemptBusyId || expiredProtectedMembers.length === 0) return;
+    setExemptBusyId('__expired__');
+    try {
+      const res = await api.batchMembers(
+        {
+          action: 'set_exempt',
+          accountIds: expiredProtectedMembers.map((m) => m.accountId),
+          isExempt: false,
+        },
+        config.id
+      );
+      toast.success(`已清理 ${res.count} 条已过期的免清保护记录`);
+      bumpAuditRefresh();
+      await onDataChanged();
+    } catch (err) {
+      toast.danger(err instanceof Error ? err.message : '清理失败');
+    } finally {
+      setExemptBusyId(null);
     }
   }
 
@@ -802,15 +1079,38 @@ export function AdminCenter({
               <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
               {syncing ? '正在推进同步…' : '立即增量同步'}
             </Button>
-            <Button
-              size="md"
-              variant="secondary"
-              onPress={() => handleRunIncrementalSync(true, 'clan')}
-              isDisabled={syncing}
-            >
-              <RotateCw className="h-3.5 w-3.5" />
-              强制刷新本队状态
-            </Button>
+            {resumeForceState ? (
+              <Button
+                size="md"
+                variant="primary"
+                onPress={() =>
+                  handleRunIncrementalSync(true, 'clan', resumeForceState.forceBefore)
+                }
+                isDisabled={syncing}
+              >
+                <RotateCw className="h-3.5 w-3.5" />
+                继续刷新剩余 {resumeForceState.remaining} 人
+              </Button>
+            ) : (
+              <Button
+                size="md"
+                variant="secondary"
+                onPress={() => handleRunIncrementalSync(true, 'clan')}
+                isDisabled={syncing}
+              >
+                <RotateCw className="h-3.5 w-3.5" />
+                强制刷新本队状态
+              </Button>
+            )}
+            {resumeForceState && !syncing && (
+              <Button
+                size="md"
+                variant="secondary"
+                onPress={() => handleRunIncrementalSync(true, 'clan')}
+              >
+                重新全队强制刷新
+              </Button>
+            )}
             {clans.length > 1 && (
               <Button
                 size="md"
@@ -820,6 +1120,18 @@ export function AdminCenter({
               >
                 <Globe className="h-3.5 w-3.5" />
                 同步全部战队
+              </Button>
+            )}
+            {syncing && (
+              <Button
+                size="md"
+                variant="danger-soft"
+                onPress={() => {
+                  syncAbortRef.current = true;
+                }}
+              >
+                <Square className="h-3 w-3" />
+                停止
               </Button>
             )}
           </div>
@@ -872,12 +1184,30 @@ export function AdminCenter({
         </Card>
 
         <Card className="bento-surface flex flex-col gap-5 rounded-2xl p-5 sm:p-6 lg:col-span-6">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
               <UserPlus className="h-4 w-4 text-amber-500 dark:text-amber-400" />
               <span>批量导入成员至「{config.clanName}」</span>
             </div>
-            <span className="text-xs text-slate-500 dark:text-slate-400">单次最多 30 人</span>
+            <div className="flex items-center gap-2">
+              <input
+                ref={importFileRef}
+                type="file"
+                accept=".txt,.csv,text/plain,text/csv"
+                className="hidden"
+                onChange={handleImportFileSelected}
+              />
+              <Button
+                size="sm"
+                variant="secondary"
+                className="h-7 px-2.5 text-xs"
+                isDisabled={importing}
+                onPress={() => importFileRef.current?.click()}
+              >
+                <Upload className="h-3.5 w-3.5" />
+                载入 .txt/.csv
+              </Button>
+            </div>
           </div>
 
           <div className="space-y-3">
@@ -885,47 +1215,126 @@ export function AdminCenter({
               value={importText}
               onChange={(e) => setImportText(e.target.value)}
               rows={4}
-              placeholder={'每行一个游戏 ID，可选逗号附带备注，例如：\nPlayerOne, 备注名\nPlayerTwo'}
+              placeholder={'每行一个游戏 ID，可选逗号附带备注（不限人数，超 30 人自动分批并限流续传）：\nPlayerOne, 备注名\nPlayerTwo'}
               className="font-mono-num w-full text-xs"
               fullWidth
             />
             <div className="flex flex-wrap items-center justify-between gap-2.5">
               <span className="text-[11.5px] text-slate-500 dark:text-slate-400">
-                导入后成员即使改名也会持续追踪历史活跃
+                {parsedImportLines.length > 0
+                  ? `已识别 ${parsedImportLines.length} 个唯一 ID${
+                      importChunkCount > 1
+                        ? ` · 将自动分 ${importChunkCount} 批导入（每批 ${IMPORT_CHUNK_SIZE} 人）`
+                        : ''
+                    }`
+                  : '支持任意人数粘贴或文件载入，导入后改名仍可持续追踪'}
               </span>
-              <Button
-                size="md"
-                variant="primary"
-                onPress={handleImportMembers}
-                isDisabled={importing || !importText.trim()}
-              >
-                {importing ? '导入查询中…' : '导入并加入本战队'}
-              </Button>
+              <div className="flex items-center gap-2">
+                {importing && (
+                  <Button
+                    size="md"
+                    variant="danger-soft"
+                    onPress={() => {
+                      importAbortRef.current = true;
+                    }}
+                  >
+                    <Square className="h-3 w-3" />
+                    停止导入
+                  </Button>
+                )}
+                <Button
+                  size="md"
+                  variant="primary"
+                  onPress={handleImportMembers}
+                  isDisabled={importing || parsedImportLines.length === 0}
+                >
+                  {importing
+                    ? '分批导入中…'
+                    : parsedImportLines.length > IMPORT_CHUNK_SIZE
+                      ? `分 ${importChunkCount} 批导入 (${parsedImportLines.length} 人)`
+                      : '导入并加入本战队'}
+                </Button>
+              </div>
             </div>
+            {(importing || importStatusMsg) && (
+              <div className="space-y-1.5 rounded-xl border border-slate-900/[0.08] bg-slate-900/[0.025] p-3 dark:border-white/[0.07] dark:bg-white/[0.025]">
+                <div className="text-xs text-slate-700 dark:text-slate-200">{importStatusMsg}</div>
+                <ProgressBar aria-label="导入进度" value={importProgress}>
+                  <ProgressBar.Track>
+                    <ProgressBar.Fill />
+                  </ProgressBar.Track>
+                </ProgressBar>
+              </div>
+            )}
             {importSummary && (
-              <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:border-amber-400/25 dark:bg-amber-400/10 dark:text-amber-200">
-                {importSummary}
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:border-amber-400/25 dark:bg-amber-400/10 dark:text-amber-200">
+                <span className="min-w-0 flex-1">{importSummary}</span>
+                {lastNotFoundNames.length > 0 && !importing && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    className="h-6 shrink-0 px-2 text-[11px]"
+                    onPress={() => {
+                      setImportText(lastNotFoundNames.join('\n'));
+                      setLastNotFoundNames([]);
+                    }}
+                  >
+                    回填未找到 ({lastNotFoundNames.length})
+                  </Button>
+                )}
               </div>
             )}
           </div>
 
           {/* Auto-discovered teammates from squad matches (strictly scoped to current clan) */}
           <div className="flex min-h-0 flex-1 flex-col border-t border-slate-900/[0.08] pt-5 dark:border-white/[0.08]">
-            <div className="mb-3 flex items-center justify-between gap-2">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
                 本战队车队对局发现的未录入队友 ({discovered.length})
               </span>
               {discovered.length > 0 && (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  className="h-7 px-2.5 text-xs"
-                  onPress={handleCheckDiscovered}
-                  isDisabled={checkingDiscovered}
-                >
-                  <SearchCheck className="h-3.5 w-3.5" />
-                  {checkingDiscovered ? '检测中…' : '检测战队归属'}
-                </Button>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    className="h-7 px-2.5 text-xs"
+                    onPress={handleCheckDiscovered}
+                    isDisabled={checkingDiscovered || discoveredBatchBusy}
+                  >
+                    <SearchCheck className="h-3.5 w-3.5" />
+                    {checkingDiscovered
+                      ? '检测中…'
+                      : discoveredStats.unchecked.length > 0
+                        ? `检测归属 (未检 ${discoveredStats.unchecked.length})`
+                        : '复检归属'}
+                  </Button>
+                  {discoveredStats.inBound.length > 0 && (
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      className="h-7 px-2.5 text-xs"
+                      onPress={handleBatchAdoptInBound}
+                      isDisabled={discoveredBatchBusy || checkingDiscovered}
+                    >
+                      <UserPlus className="h-3.5 w-3.5" />
+                      一键采纳本队 ({discoveredStats.inBound.length})
+                    </Button>
+                  )}
+                  {discoveredStats.outsiders.length > 0 && (
+                    <Button
+                      size="sm"
+                      variant={confirmDismissOutsiders ? 'danger-soft' : 'ghost'}
+                      className="h-7 px-2.5 text-xs"
+                      onPress={handleBatchDismissOutsiders}
+                      isDisabled={discoveredBatchBusy || checkingDiscovered}
+                    >
+                      <X className="h-3.5 w-3.5" />
+                      {confirmDismissOutsiders
+                        ? `确认忽略 ${discoveredStats.outsiders.length} 人？`
+                        : `忽略非本队 (${discoveredStats.outsiders.length})`}
+                    </Button>
+                  )}
+                </div>
               )}
             </div>
 
@@ -934,18 +1343,26 @@ export function AdminCenter({
                 暂无待确认的同排车友。完成对局同步后，与本战队成员组排过的未录入玩家会出现在此处。
               </div>
             ) : (
-              <div className="max-h-56 space-y-2 overflow-y-auto pr-2">
-                {discovered.slice(0, 8).map((item) => (
+              <div className="max-h-64 space-y-2 overflow-y-auto pr-2">
+                {discovered.map((item) => (
                   <div
                     key={item.accountId}
                     className="flex items-center justify-between gap-2 rounded-xl border border-slate-900/[0.08] bg-slate-900/[0.025] px-3 py-2 dark:border-white/[0.06] dark:bg-white/[0.025]"
                   >
                     <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100">
+                      <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100">
                         <span className="truncate">{item.lastName}</span>
-                        {item.inBoundClan && (
+                        {item.inBoundClan ? (
                           <Chip size="sm" variant="soft" color="warning" className="h-4 text-[10px]">
                             同属本战队
+                          </Chip>
+                        ) : item.checkedAt ? (
+                          <Chip size="sm" variant="soft" color="default" className="h-4 text-[10px]">
+                            非本队
+                          </Chip>
+                        ) : (
+                          <Chip size="sm" variant="soft" color="accent" className="h-4 text-[10px]">
+                            未检测
                           </Chip>
                         )}
                       </div>
@@ -958,7 +1375,7 @@ export function AdminCenter({
                         size="sm"
                         variant="secondary"
                         className="h-7 px-2.5 text-xs"
-                        isDisabled={adoptingId !== null}
+                        isDisabled={adoptingId !== null || discoveredBatchBusy}
                         onPress={() => handleAdoptDiscovered(item)}
                       >
                         {adoptingId === item.accountId ? '同步中…' : '+ 加入'}
@@ -969,6 +1386,7 @@ export function AdminCenter({
                         isIconOnly
                         className="h-7 w-7"
                         aria-label="忽略"
+                        isDisabled={discoveredBatchBusy}
                         onPress={() => handleDismissDiscovered(item.accountId)}
                       >
                         <X className="h-3.5 w-3.5" />
@@ -1113,46 +1531,99 @@ export function AdminCenter({
         </Card>
 
         <Card className="bento-surface flex flex-col gap-4 rounded-2xl p-5 sm:p-6 lg:col-span-5">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
               <Shield className="h-4 w-4 text-amber-500 dark:text-amber-400" />
-              <span>内部免清保护备忘</span>
+              <span>内部免清保护备忘 ({protectedMembers.length})</span>
             </div>
-            <span className="text-[11px] text-slate-500 dark:text-slate-400">仅管理员可见</span>
+            <div className="flex items-center gap-2">
+              {expiredProtectedMembers.length > 0 && (
+                <Button
+                  size="sm"
+                  variant="danger-soft"
+                  className="h-7 px-2.5 text-[11px]"
+                  isDisabled={exemptBusyId !== null}
+                  onPress={handleClearExpiredExemptions}
+                >
+                  清理已过期 ({expiredProtectedMembers.length})
+                </Button>
+              )}
+              <span className="text-[11px] text-slate-500 dark:text-slate-400">仅管理员可见</span>
+            </div>
           </div>
           {protectedMembers.length === 0 ? (
             <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-slate-900/[0.08] bg-slate-900/[0.015] px-5 py-8 text-center dark:border-white/[0.07] dark:bg-white/[0.015]">
               <Shield className="mb-2 h-5 w-5 text-slate-400/70 dark:text-slate-500/70" />
               <p className="max-w-xs text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-                本战队暂无内部保护成员。点击任意成员打开详情抽屉，在底部私密区开启即可（前台不会展示任何标记）。
+                本战队暂无内部保护成员。可在总表勾选批量开启，或点击任意成员打开详情抽屉开启（前台完全不可见）。
               </p>
             </div>
           ) : (
             <div className="relative flex-1 lg:min-h-[160px]">
               <div className="max-h-64 space-y-2 overflow-y-auto pr-2 lg:absolute lg:inset-0 lg:max-h-none">
-                {protectedMembers.map((pm) => (
-                  <button
-                    key={pm.accountId}
-                    type="button"
-                    onClick={() => onSelectMember(pm.accountId)}
-                    className="flex w-full items-center justify-between gap-2 rounded-xl border border-slate-900/[0.08] bg-slate-900/[0.025] px-3 py-2 text-left transition hover:border-amber-500/45 dark:border-white/[0.06] dark:bg-white/[0.025] dark:hover:border-amber-400/35 cursor-pointer"
-                  >
-                    <div className="min-w-0">
-                      <div className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
-                        {pm.currentName}{' '}
-                        {pm.nickname && (
-                          <span className="font-normal text-slate-500 dark:text-slate-400">({pm.nickname})</span>
-                        )}
+                {protectedMembers.map((pm) => {
+                  const expired = isExemptionExpired(pm.exemptUntil);
+                  return (
+                    <div
+                      key={pm.accountId}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => onSelectMember(pm.accountId)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          onSelectMember(pm.accountId);
+                        }
+                      }}
+                      className={`flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition cursor-pointer ${
+                        expired
+                          ? 'border-rose-500/30 bg-rose-500/[0.05] hover:border-rose-500/50 dark:border-rose-400/25 dark:bg-rose-500/[0.07]'
+                          : 'border-slate-900/[0.08] bg-slate-900/[0.025] hover:border-amber-500/45 dark:border-white/[0.06] dark:bg-white/[0.025] dark:hover:border-amber-400/35'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100">
+                          <span className="truncate">{pm.currentName}</span>
+                          {pm.nickname && (
+                            <span className="font-normal text-slate-500 dark:text-slate-400">({pm.nickname})</span>
+                          )}
+                          {expired && (
+                            <Chip size="sm" variant="soft" color="danger" className="h-4 px-1 text-[10px]">
+                              已过期
+                            </Chip>
+                          )}
+                        </div>
+                        <div className="truncate text-[11px] text-slate-500 dark:text-slate-400">
+                          {pm.exemptReason || '已内部报备'}
+                        </div>
                       </div>
-                      <div className="truncate text-[11px] text-slate-500 dark:text-slate-400">
-                        {pm.exemptReason || '已内部报备'}
+                      <div
+                        className="flex shrink-0 items-center gap-1.5"
+                        onClick={(e) => e.stopPropagation()}
+                        onKeyDown={(e) => e.stopPropagation()}
+                      >
+                        <span
+                          className={`font-mono-num text-[11px] ${
+                            expired ? 'text-rose-600 dark:text-rose-400' : 'text-slate-500 dark:text-slate-400'
+                          }`}
+                        >
+                          {pm.exemptUntil ? `至 ${pm.exemptUntil}` : '长期'}
+                        </span>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          isIconOnly
+                          className="h-6 w-6 text-slate-400 hover:text-rose-600 dark:text-slate-500 dark:hover:text-rose-400"
+                          aria-label={`取消 ${pm.currentName} 的免清保护`}
+                          isDisabled={exemptBusyId !== null}
+                          onPress={() => handleCancelProtectedMember(pm.accountId, pm.currentName)}
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </Button>
                       </div>
                     </div>
-                    <span className="font-mono-num shrink-0 text-[11px] text-slate-500 dark:text-slate-400">
-                      {pm.exemptUntil ? `至 ${pm.exemptUntil}` : '长期'}
-                    </span>
-                  </button>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}

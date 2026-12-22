@@ -1,15 +1,31 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Avatar,
   Button,
+  Checkbox,
   Chip,
   ListBox,
+  Modal,
   SearchField,
   Select,
+  toast,
 } from '@heroui/react';
-import { ChevronRight, Settings, Users } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckSquare,
+  ChevronRight,
+  Settings,
+  Shield,
+  ShieldOff,
+  Trash2,
+  UserMinus,
+  Users,
+  X,
+} from 'lucide-react';
+import { isExemptionActive } from '../../shared/member-exemption';
 import { sortMembers, type MemberSortKey } from '../../shared/member-sort';
 import type { ClanConfigDTO, DailyHeatCell, MemberSummaryDTO } from '../../shared/types';
+import { api } from '../api/client';
 import { formatDateTime, formatInactiveLabel, getInitials, STATUS_META } from '../lib/format';
 import type { QuickFilterKey } from './HeroBentoDeck';
 import { MemberAdminQuickActions } from './MemberAdminQuickActions';
@@ -130,18 +146,45 @@ export function MemberRoster({
   onOpenAdmin,
   onMutated,
 }: MemberRosterProps) {
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [confirmRemoveOpen, setConfirmRemoveOpen] = useState(false);
+
+  // Clear selection when switching clans or logging out of admin mode
+  useEffect(() => {
+    setSelectedIds(new Set());
+    setConfirmRemoveOpen(false);
+  }, [clanKey, isAdmin]);
+
+  // Prune stale selections whenever member roster mutates
+  useEffect(() => {
+    setSelectedIds((prev) => {
+      if (prev.size === 0) return prev;
+      const existing = new Set(members.map((m) => m.accountId));
+      let changed = false;
+      const next = new Set<string>();
+      for (const id of prev) {
+        if (existing.has(id)) next.add(id);
+        else changed = true;
+      }
+      return changed ? next : prev;
+    });
+  }, [members]);
+
   const counts = useMemo(() => {
     let active = 0;
     let warning = 0;
     let overdue = 0;
+    let left = 0;
     let anomaly = 0;
     for (const m of members) {
       if (m.status === 'active') active++;
       else if (m.status === 'warning') warning++;
       else overdue++;
+      if (m.clanStatus === 'left') left++;
       if (m.hasAnomaly) anomaly++;
     }
-    return { total: members.length, active, warning, overdue, anomaly };
+    return { total: members.length, active, warning, overdue, left, anomaly };
   }, [members]);
 
   const filtered = useMemo(() => {
@@ -149,6 +192,8 @@ export function MemberRoster({
     const list = members.filter((m) => {
       if (filterStatus === 'overdue') {
         if (m.status === 'active' || m.status === 'warning') return false;
+      } else if (filterStatus === 'left') {
+        if (m.clanStatus !== 'left') return false;
       } else if (filterStatus === 'anomaly') {
         if (!m.hasAnomaly) return false;
       } else if (filterStatus !== 'all' && m.status !== filterStatus) {
@@ -169,6 +214,108 @@ export function MemberRoster({
     [members]
   );
 
+  const selectedMembers = useMemo(
+    () => members.filter((m) => selectedIds.has(m.accountId)),
+    [members, selectedIds]
+  );
+  const selectedLeft = useMemo(
+    () => selectedMembers.filter((m) => m.clanStatus === 'left'),
+    [selectedMembers]
+  );
+  const selectedInClan = useMemo(
+    () => selectedMembers.filter((m) => m.clanStatus !== 'left'),
+    [selectedMembers]
+  );
+  const selectedActiveExempt = useMemo(
+    () => selectedMembers.filter((m) => isExemptionActive(m)),
+    [selectedMembers]
+  );
+  const selectedAnyExemptCount = useMemo(
+    () => selectedMembers.filter((m) => Boolean(m.isExempt)).length,
+    [selectedMembers]
+  );
+
+  const leftMemberIds = useMemo(
+    () => members.filter((m) => m.clanStatus === 'left').map((m) => m.accountId),
+    [members]
+  );
+  const allLeftSelected =
+    leftMemberIds.length > 0 && leftMemberIds.every((id) => selectedIds.has(id));
+
+  const filteredSelectedCount = useMemo(
+    () => filtered.reduce((acc, m) => acc + (selectedIds.has(m.accountId) ? 1 : 0), 0),
+    [filtered, selectedIds]
+  );
+  const allFilteredSelected = filtered.length > 0 && filteredSelectedCount === filtered.length;
+  const someFilteredSelected = filteredSelectedCount > 0 && filteredSelectedCount < filtered.length;
+
+  function toggleOne(accountId: string, checked?: boolean) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      const shouldSelect = checked !== undefined ? checked : !next.has(accountId);
+      if (shouldSelect) next.add(accountId);
+      else next.delete(accountId);
+      return next;
+    });
+  }
+
+  function toggleAllFiltered(checked: boolean) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      for (const m of filtered) {
+        if (checked) next.add(m.accountId);
+        else next.delete(m.accountId);
+      }
+      return next;
+    });
+  }
+
+  function handleSelectAllLeft() {
+    if (leftMemberIds.length === 0) return;
+    setSelectedIds(new Set(leftMemberIds));
+    onFilterChange('left');
+  }
+
+  async function handleBatchSetExempt(nextExempt: boolean) {
+    if (batchBusy || selectedIds.size === 0) return;
+    setBatchBusy(true);
+    try {
+      const ids = Array.from(selectedIds);
+      const res = await api.batchMembers(
+        { action: 'set_exempt', accountIds: ids, isExempt: nextExempt },
+        clanKey
+      );
+      toast.success(
+        nextExempt
+          ? `已为 ${res.count} 名成员开启内部免清保护`
+          : `已取消 ${res.count} 名成员的内部免清保护`
+      );
+      setSelectedIds(new Set());
+      await onMutated();
+    } catch (err) {
+      toast.danger(err instanceof Error ? err.message : '批量更新失败');
+    } finally {
+      setBatchBusy(false);
+    }
+  }
+
+  async function handleBatchDeleteConfirmed() {
+    if (batchBusy || selectedIds.size === 0) return;
+    setBatchBusy(true);
+    try {
+      const ids = Array.from(selectedIds);
+      const res = await api.batchMembers({ action: 'delete', accountIds: ids }, clanKey);
+      toast.success(`已将 ${res.count} 名成员移出监控名单`);
+      setConfirmRemoveOpen(false);
+      setSelectedIds(new Set());
+      await onMutated();
+    } catch (err) {
+      toast.danger(err instanceof Error ? err.message : '批量移出失败');
+    } finally {
+      setBatchBusy(false);
+    }
+  }
+
   if (members.length === 0) {
     return (
       <div className="bento-surface mt-5 flex flex-col items-center justify-center rounded-2xl px-6 py-16 text-center">
@@ -187,28 +334,36 @@ export function MemberRoster({
     );
   }
 
+  const filterPills: Array<[QuickFilterKey, string]> = [
+    ['all', `全部 (${counts.total})`],
+    ['overdue', `超 ${config.warningDaysThreshold} 天未活跃 (${counts.overdue})`],
+    ['warning', `预警 (${counts.warning})`],
+    ['active', `活跃 (${counts.active})`],
+    ...(counts.left > 0 || filterStatus === 'left'
+      ? ([['left', `已离队 (${counts.left})`]] as Array<[QuickFilterKey, string]>)
+      : []),
+    ['anomaly', `异常 (${counts.anomaly})`],
+  ];
+
   return (
     <div className="mt-5 space-y-4">
       {/* Toolbar: Filter Pills + HeroUI SearchField + HeroUI Select */}
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex flex-wrap items-center gap-2">
-          {(
-            [
-              ['all', `全部 (${counts.total})`],
-              ['overdue', `超 ${config.warningDaysThreshold} 天未活跃 (${counts.overdue})`],
-              ['warning', `预警 (${counts.warning})`],
-              ['active', `活跃 (${counts.active})`],
-              ['anomaly', `异常 (${counts.anomaly})`],
-            ] as Array<[QuickFilterKey, string]>
-          ).map(([key, label]) => {
+          {filterPills.map(([key, label]) => {
             const active = filterStatus === key;
+            const isLeftPill = key === 'left';
             return (
               <Button
                 key={key}
                 size="sm"
                 variant={active ? 'primary' : 'secondary'}
                 onPress={() => onFilterChange(key)}
-                className="rounded-full px-3 text-xs"
+                className={`rounded-full px-3 text-xs ${
+                  !active && isLeftPill
+                    ? '!border-rose-500/35 !bg-rose-500/10 !text-rose-700 hover:!bg-rose-500/15 dark:!border-rose-400/35 dark:!bg-rose-500/12 dark:!text-rose-300'
+                    : ''
+                }`}
               >
                 {label}
               </Button>
@@ -263,11 +418,117 @@ export function MemberRoster({
         </div>
       </div>
 
+      {/* Admin-only Quick Left-Member Prompt OR Active Batch Action Bar */}
+      {isAdmin && selectedIds.size === 0 && counts.left > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-rose-500/25 bg-rose-500/[0.06] px-4 py-2.5 text-xs dark:border-rose-400/25 dark:bg-rose-500/[0.08]">
+          <div className="flex items-center gap-2 text-rose-800 dark:text-rose-200">
+            <UserMinus className="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
+            <span>
+              当前有 <strong className="font-mono-num">{counts.left}</strong> 名已离队成员仍在监控名单中，可一键勾选批量移出
+            </span>
+          </div>
+          <Button
+            size="sm"
+            variant="danger-soft"
+            className="h-7 px-3 text-xs"
+            onPress={handleSelectAllLeft}
+          >
+            <CheckSquare className="h-3.5 w-3.5" />
+            一键勾选全部已离队 ({counts.left})
+          </Button>
+        </div>
+      )}
+
+      {isAdmin && selectedIds.size > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/[0.09] px-4 py-3 text-xs shadow-xs dark:border-amber-400/35 dark:bg-amber-400/[0.08]">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="font-semibold text-slate-900 dark:text-slate-100">
+              已勾选 <strong className="font-mono-num text-amber-700 dark:text-amber-300">{selectedIds.size}</strong> 名成员
+            </span>
+            {selectedLeft.length > 0 && (
+              <Chip size="sm" variant="soft" color="danger" className="h-5 px-1.5 text-[10.5px]">
+                含 {selectedLeft.length} 名已离队
+              </Chip>
+            )}
+            {counts.left > 0 && !allLeftSelected && (
+              <Button
+                size="sm"
+                variant="secondary"
+                className="h-7 px-2.5 text-xs"
+                onPress={handleSelectAllLeft}
+                isDisabled={batchBusy}
+              >
+                仅勾选全部已离队 ({counts.left})
+              </Button>
+            )}
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-7 px-2 text-xs text-slate-600 dark:text-slate-300"
+              onPress={() => setSelectedIds(new Set())}
+              isDisabled={batchBusy}
+            >
+              <X className="h-3.5 w-3.5" />
+              取消选择
+            </Button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              variant="secondary"
+              className="h-8 px-3 text-xs"
+              onPress={() => handleBatchSetExempt(true)}
+              isDisabled={batchBusy}
+            >
+              <Shield className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+              批量开启保护
+            </Button>
+            {selectedAnyExemptCount > 0 && (
+              <Button
+                size="sm"
+                variant="secondary"
+                className="h-8 px-3 text-xs"
+                onPress={() => handleBatchSetExempt(false)}
+                isDisabled={batchBusy}
+              >
+                <ShieldOff className="h-3.5 w-3.5" />
+                取消保护 ({selectedAnyExemptCount})
+              </Button>
+            )}
+            <Button
+              size="sm"
+              variant="danger"
+              className="h-8 px-3 text-xs"
+              onPress={() => setConfirmRemoveOpen(true)}
+              isDisabled={batchBusy}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              批量移出监控 ({selectedIds.size})
+            </Button>
+          </div>
+        </div>
+      )}
+
       {/* Desktop Table View (md and up) */}
       <div className="bento-surface hidden overflow-x-auto rounded-2xl md:block">
         <table className="w-full border-collapse text-sm">
           <thead>
             <tr className="border-b border-slate-900/[0.08] bg-slate-900/[0.03] text-left text-xs font-semibold text-slate-500 dark:border-white/[0.08] dark:bg-[#0c1017]/80 dark:text-slate-400">
+              {isAdmin && (
+                <th className="w-10 py-3 pl-4 pr-1" onClick={(e) => e.stopPropagation()}>
+                  <Checkbox
+                    aria-label="全选当前筛选成员"
+                    isSelected={allFilteredSelected}
+                    isIndeterminate={someFilteredSelected}
+                    onChange={(checked) => toggleAllFiltered(Boolean(checked))}
+                  >
+                    <Checkbox.Control>
+                      <Checkbox.Indicator />
+                    </Checkbox.Control>
+                  </Checkbox>
+                </th>
+              )}
               <th className="px-4 py-3">成员 / 备注</th>
               <th className="px-4 py-3">活跃状态</th>
               <th className="px-4 py-3">已连续未活跃</th>
@@ -283,6 +544,7 @@ export function MemberRoster({
             {filtered.map((m) => {
               const meta = STATUS_META[m.status];
               const scorePct = Math.min(100, Math.round((m.score.total / maxScore) * 100));
+              const isSelected = isAdmin && selectedIds.has(m.accountId);
               const avatarColor =
                 m.role !== 'member'
                   ? 'warning'
@@ -296,8 +558,28 @@ export function MemberRoster({
                 <tr
                   key={m.accountId}
                   onClick={() => onSelectMember(m.accountId)}
-                  className="group cursor-pointer transition-colors hover:bg-amber-500/[0.06] dark:hover:bg-amber-400/[0.045]"
+                  className={`group cursor-pointer transition-colors ${
+                    isSelected
+                      ? 'bg-amber-500/[0.09] hover:bg-amber-500/[0.13] dark:bg-amber-400/[0.08] dark:hover:bg-amber-400/[0.11]'
+                      : 'hover:bg-amber-500/[0.06] dark:hover:bg-amber-400/[0.045]'
+                  }`}
                 >
+                  {isAdmin && (
+                    <td
+                      className="w-10 py-3 pl-4 pr-1"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <Checkbox
+                        aria-label={`选择成员 ${m.currentName}`}
+                        isSelected={isSelected}
+                        onChange={(checked) => toggleOne(m.accountId, Boolean(checked))}
+                      >
+                        <Checkbox.Control>
+                          <Checkbox.Indicator />
+                        </Checkbox.Control>
+                      </Checkbox>
+                    </td>
+                  )}
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-3">
                       <Avatar size="sm" color={avatarColor} className="font-mono-num shrink-0">
@@ -378,8 +660,31 @@ export function MemberRoster({
 
       {/* Mobile Responsive Card List (below md) */}
       <div className="space-y-3 md:hidden">
+        {isAdmin && filtered.length > 0 && (
+          <div className="flex items-center justify-between rounded-xl border border-slate-900/[0.08] bg-slate-900/[0.03] px-3.5 py-2 text-xs dark:border-white/[0.08] dark:bg-white/[0.03]">
+            <Checkbox
+              isSelected={allFilteredSelected}
+              isIndeterminate={someFilteredSelected}
+              onChange={(checked) => toggleAllFiltered(Boolean(checked))}
+            >
+              <Checkbox.Content className="gap-2 text-xs text-slate-700 dark:text-slate-200">
+                <Checkbox.Control>
+                  <Checkbox.Indicator />
+                </Checkbox.Control>
+                <span>全选当前列表 ({filtered.length})</span>
+              </Checkbox.Content>
+            </Checkbox>
+            {selectedIds.size > 0 && (
+              <span className="font-mono-num text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                已选 {selectedIds.size} 人
+              </span>
+            )}
+          </div>
+        )}
+
         {filtered.map((m) => {
           const meta = STATUS_META[m.status];
+          const isSelected = isAdmin && selectedIds.has(m.accountId);
           return (
             <div
               key={m.accountId}
@@ -392,16 +697,31 @@ export function MemberRoster({
                   onSelectMember(m.accountId);
                 }
               }}
-              className="bento-surface flex w-full flex-col gap-3 rounded-2xl p-4 text-left transition active:scale-[0.99] cursor-pointer"
+              className={`bento-surface flex w-full flex-col gap-3 rounded-2xl p-4 text-left transition active:scale-[0.99] cursor-pointer ${
+                isSelected ? 'ring-1 ring-amber-500/55 dark:ring-amber-400/50' : ''
+              }`}
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="flex min-w-0 items-center gap-3">
+                  {isAdmin && (
+                    <div onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+                      <Checkbox
+                        aria-label={`选择成员 ${m.currentName}`}
+                        isSelected={isSelected}
+                        onChange={(checked) => toggleOne(m.accountId, Boolean(checked))}
+                      >
+                        <Checkbox.Control>
+                          <Checkbox.Indicator />
+                        </Checkbox.Control>
+                      </Checkbox>
+                    </div>
+                  )}
                   <Avatar
                     size="sm"
                     color={
                       m.role !== 'member'
                         ? 'warning'
-                        : m.status === 'critical'
+                        : m.status === 'critical' || m.clanStatus === 'left'
                           ? 'danger'
                           : m.status === 'active'
                             ? 'success'
@@ -465,6 +785,116 @@ export function MemberRoster({
           {members.length} 名成员 · 点击任意成员查看 30 天热力日历与对局明细
         </span>
       </div>
+
+      {/* Batch Delete Confirmation Modal (Admin-only) */}
+      {isAdmin && (
+        <Modal.Backdrop
+          isOpen={confirmRemoveOpen}
+          onOpenChange={(open) => !open && !batchBusy && setConfirmRemoveOpen(false)}
+          variant="blur"
+        >
+          <Modal.Container size="md">
+            <Modal.Dialog className="sm:max-w-[540px] border border-slate-900/10 bg-overlay shadow-2xl dark:border-white/12">
+              <Modal.CloseTrigger />
+              <Modal.Header className="border-b border-slate-900/[0.08] pb-4 dark:border-white/[0.08]">
+                <div className="flex items-start gap-3">
+                  <span className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-rose-500/30 bg-rose-500/12 text-rose-600 dark:border-rose-400/30 dark:bg-rose-500/15 dark:text-rose-300">
+                    <Trash2 className="h-4 w-4" />
+                  </span>
+                  <div className="space-y-1">
+                    <Modal.Heading className="text-base font-bold text-slate-900 dark:text-slate-50">
+                      确认批量移出 {selectedMembers.length} 名监控成员？
+                    </Modal.Heading>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      仅将所选成员从「{config.clanName}」监控名单移除；若未被其他战队追踪，将同步清理其对局与赛季缓存。
+                    </p>
+                  </div>
+                </div>
+              </Modal.Header>
+
+              <Modal.Body className="space-y-4">
+                {(selectedInClan.length > 0 || selectedActiveExempt.length > 0) && (
+                  <div className="space-y-2.5 rounded-xl border border-amber-500/40 bg-amber-500/[0.1] p-3.5 text-xs text-amber-900 dark:border-amber-400/35 dark:bg-amber-400/[0.1] dark:text-amber-200">
+                    <div className="flex items-start gap-2">
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                      <div className="space-y-1">
+                        <div className="font-bold">防误删提醒</div>
+                        <p className="leading-relaxed">
+                          已勾选名单中包含
+                          {selectedInClan.length > 0 ? ` ${selectedInClan.length} 名仍在队成员` : ''}
+                          {selectedInClan.length > 0 && selectedActiveExempt.length > 0 ? '、' : ''}
+                          {selectedActiveExempt.length > 0
+                            ? ` ${selectedActiveExempt.length} 名免清保护中成员`
+                            : ''}
+                          ，请核对后再确认移出。
+                        </p>
+                      </div>
+                    </div>
+                    {selectedLeft.length > 0 && (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        className="h-7 px-2.5 text-xs"
+                        onPress={() => setSelectedIds(new Set(selectedLeft.map((m) => m.accountId)))}
+                      >
+                        仅保留已离队成员 ({selectedLeft.length})
+                      </Button>
+                    )}
+                  </div>
+                )}
+
+                <div className="max-h-56 overflow-y-auto rounded-xl border border-slate-900/[0.08] bg-slate-900/[0.025] p-3 dark:border-white/[0.08] dark:bg-black/20">
+                  <div className="flex flex-wrap gap-1.5">
+                    {selectedMembers.map((m) => {
+                      const activeExempt = isExemptionActive(m);
+                      return (
+                        <span
+                          key={m.accountId}
+                          className={`font-mono-num inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11.5px] font-medium ${
+                            m.clanStatus === 'left'
+                              ? 'border-rose-500/25 bg-rose-500/10 text-rose-800 dark:border-rose-400/25 dark:bg-rose-500/12 dark:text-rose-200'
+                              : 'border-amber-500/35 bg-amber-500/10 text-amber-900 dark:border-amber-400/35 dark:bg-amber-400/10 dark:text-amber-200'
+                          }`}
+                        >
+                          <span>{m.currentName}</span>
+                          {m.clanStatus === 'left' ? (
+                            <span className="text-[10px] opacity-80">离队</span>
+                          ) : (
+                            <span className="text-[10px] font-bold">在队</span>
+                          )}
+                          {activeExempt && (
+                            <span className="rounded bg-amber-500/25 px-1 text-[9.5px] font-bold">保护</span>
+                          )}
+                        </span>
+                      );
+                    })}
+                  </div>
+                </div>
+              </Modal.Body>
+
+              <Modal.Footer className="flex items-center justify-end gap-2.5 border-t border-slate-900/[0.08] pt-4 dark:border-white/[0.08]">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onPress={() => setConfirmRemoveOpen(false)}
+                  isDisabled={batchBusy}
+                >
+                  取消
+                </Button>
+                <Button
+                  variant="danger"
+                  size="sm"
+                  onPress={handleBatchDeleteConfirmed}
+                  isDisabled={batchBusy || selectedMembers.length === 0}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  {batchBusy ? '正在移出…' : `确认移出 ${selectedMembers.length} 人`}
+                </Button>
+              </Modal.Footer>
+            </Modal.Dialog>
+          </Modal.Container>
+        </Modal.Backdrop>
+      )}
     </div>
   );
 }

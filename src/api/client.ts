@@ -208,17 +208,28 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  importMembers: (names: string[], clan?: ClanKey) =>
+  importMembers: (
+    names: string[],
+    clan?: ClanKey,
+    meta?: { batchIndex?: number; totalBatches?: number }
+  ) =>
     request<{
       ok: boolean;
       added: string[];
       updated: string[];
       notFound: string[];
+      skipped: string[];
       matchesQueued: number;
       rateLimited: boolean;
+      rateLimitRemaining: number | null;
+      rateLimitReset: number | null;
     }>(withClanQuery('/api/admin/members/import', clan), {
       method: 'POST',
-      body: JSON.stringify({ names }),
+      body: JSON.stringify({
+        names,
+        ...(meta?.batchIndex ? { batchIndex: meta.batchIndex } : {}),
+        ...(meta?.totalBatches ? { totalBatches: meta.totalBatches } : {}),
+      }),
     }),
 
   updateMember: (
@@ -245,6 +256,24 @@ export const api = {
       withClanQuery(`/api/admin/members/${encodeURIComponent(accountId)}`, clan),
       {
         method: 'DELETE',
+      }
+    ),
+
+  batchMembers: (
+    payload: {
+      action: 'delete' | 'set_exempt';
+      accountIds: string[];
+      isExempt?: boolean;
+      exemptReason?: string;
+      exemptUntil?: string;
+    },
+    clan?: ClanKey
+  ) =>
+    request<{ ok: boolean; count: number; names: string[] }>(
+      withClanQuery('/api/admin/members/batch', clan),
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
       }
     ),
 
@@ -275,7 +304,12 @@ export const api = {
     request<{ items: DiscoveredTeammateDTO[] }>(withClanQuery('/api/admin/discovered', clan)),
 
   checkDiscoveredClan: (clan?: ClanKey) =>
-    request<{ ok: boolean; checked: number }>(withClanQuery('/api/admin/discovered/check', clan), {
+    request<{
+      ok: boolean;
+      checked: number;
+      inBoundCount: number;
+      uncheckedRemaining: number;
+    }>(withClanQuery('/api/admin/discovered/check', clan), {
       method: 'POST',
     }),
 
@@ -292,6 +326,22 @@ export const api = {
       withClanQuery(`/api/admin/discovered/${encodeURIComponent(accountId)}/dismiss`, clan),
       {
         method: 'POST',
+      }
+    ),
+
+  batchDiscovered: (
+    payload: {
+      action: 'adopt' | 'dismiss';
+      mode?: 'selected' | 'in_bound' | 'outsiders';
+      accountIds?: string[];
+    },
+    clan?: ClanKey
+  ) =>
+    request<{ ok: boolean; count: number; names: string[]; sync?: SyncStepResult }>(
+      withClanQuery('/api/admin/discovered/batch', clan),
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
       }
     ),
 

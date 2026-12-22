@@ -11,6 +11,7 @@ import {
 } from '@heroui/react';
 import { Shield, ShieldCheck, SlidersHorizontal, Trash2 } from 'lucide-react';
 import type { MemberSummaryDTO } from '../../shared/types';
+import { isExemptionActive, isExemptionExpired } from '../../shared/member-exemption';
 import { api } from '../api/client';
 import { TacticalDatePicker } from './TacticalDatePicker';
 
@@ -55,7 +56,13 @@ export function MemberAdminQuickActions({
     setToggling(true);
     const next = !member.isExempt;
     try {
-      await api.updateMember(member.accountId, { isExempt: next }, clanKey);
+      await api.updateMember(
+        member.accountId,
+        next
+          ? { isExempt: true }
+          : { isExempt: false, exemptReason: '', exemptUntil: '' },
+        clanKey
+      );
       toast.success(
         next
           ? `已为 ${member.currentName} 开启内部免清保护`
@@ -111,11 +118,16 @@ export function MemberAdminQuickActions({
     }
   }
 
-  const protectedTooltip = member.isExempt
-    ? `已开启免清保护${member.exemptReason ? `：${member.exemptReason}` : ''}${
-        member.exemptUntil ? `（至 ${member.exemptUntil}）` : ''
-      } · 点击取消`
-    : '一键开启内部免清保护（前台不可见）';
+  const exemptActive = isExemptionActive(member);
+  const exemptExpired = Boolean(member.isExempt) && isExemptionExpired(member.exemptUntil);
+
+  const protectedTooltip = exemptExpired
+    ? `免清保护已于 ${member.exemptUntil} 过期（导出清人名单时不再跳过）· 点击取消`
+    : exemptActive
+      ? `已开启免清保护${member.exemptReason ? `：${member.exemptReason}` : ''}${
+          member.exemptUntil ? `（至 ${member.exemptUntil}）` : ''
+        } · 点击取消`
+      : '一键开启内部免清保护（前台不可见）';
 
   return (
     <div
@@ -129,19 +141,21 @@ export function MemberAdminQuickActions({
           size="sm"
           variant={member.isExempt ? 'secondary' : 'ghost'}
           className={`h-7 px-2.5 text-xs ${
-            member.isExempt
-              ? '!bg-amber-500/14 !text-amber-800 shadow-[inset_0_0_0_1px_rgba(217,119,6,0.38)] dark:!bg-amber-400/14 dark:!text-amber-300 dark:shadow-[inset_0_0_0_1px_rgba(245,176,20,0.35)]'
-              : 'text-slate-500 dark:text-slate-400'
+            exemptExpired
+              ? '!bg-rose-500/12 !text-rose-700 shadow-[inset_0_0_0_1px_rgba(225,29,72,0.3)] dark:!bg-rose-500/14 dark:!text-rose-300 dark:shadow-[inset_0_0_0_1px_rgba(251,113,133,0.3)]'
+              : exemptActive
+                ? '!bg-amber-500/14 !text-amber-800 shadow-[inset_0_0_0_1px_rgba(217,119,6,0.38)] dark:!bg-amber-400/14 dark:!text-amber-300 dark:shadow-[inset_0_0_0_1px_rgba(245,176,20,0.35)]'
+                : 'text-slate-500 dark:text-slate-400'
           }`}
           isDisabled={toggling}
           onPress={handleQuickToggleExempt}
         >
-          {member.isExempt ? (
+          {exemptActive ? (
             <ShieldCheck className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
           ) : (
-            <Shield className="h-3.5 w-3.5" />
+            <Shield className={`h-3.5 w-3.5 ${exemptExpired ? 'text-rose-500 dark:text-rose-400' : ''}`} />
           )}
-          {member.isExempt ? '免清保护中' : '开启保护'}
+          {exemptExpired ? '保护已过期' : exemptActive ? '免清保护中' : '开启保护'}
         </Button>
       ) : (
         <span title={protectedTooltip}>
@@ -151,17 +165,19 @@ export function MemberAdminQuickActions({
             isIconOnly
             aria-label={protectedTooltip}
             className={`h-7 w-7 ${
-              member.isExempt
-                ? '!bg-amber-500/14 !text-amber-800 shadow-[inset_0_0_0_1px_rgba(217,119,6,0.38)] dark:!bg-amber-400/14 dark:!text-amber-300 dark:shadow-[inset_0_0_0_1px_rgba(245,176,20,0.35)]'
-                : 'text-slate-400 hover:text-slate-800 dark:text-slate-500 dark:hover:text-slate-200'
+              exemptExpired
+                ? '!bg-rose-500/12 !text-rose-700 shadow-[inset_0_0_0_1px_rgba(225,29,72,0.3)] dark:!bg-rose-500/14 dark:!text-rose-300 dark:shadow-[inset_0_0_0_1px_rgba(251,113,133,0.3)]'
+                : exemptActive
+                  ? '!bg-amber-500/14 !text-amber-800 shadow-[inset_0_0_0_1px_rgba(217,119,6,0.38)] dark:!bg-amber-400/14 dark:!text-amber-300 dark:shadow-[inset_0_0_0_1px_rgba(245,176,20,0.35)]'
+                  : 'text-slate-400 hover:text-slate-800 dark:text-slate-500 dark:hover:text-slate-200'
             }`}
             isDisabled={toggling}
             onPress={handleQuickToggleExempt}
           >
-            {member.isExempt ? (
+            {exemptActive ? (
               <ShieldCheck className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
             ) : (
-              <Shield className="h-3.5 w-3.5" />
+              <Shield className={`h-3.5 w-3.5 ${exemptExpired ? 'text-rose-500 dark:text-rose-400' : ''}`} />
             )}
           </Button>
         </span>

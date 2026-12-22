@@ -21,7 +21,16 @@ import type {
 import { formatDateTime } from '../lib/format';
 import { useTheme } from '../lib/theme';
 
-export type QuickFilterKey = 'all' | 'overdue' | 'active' | 'warning' | 'inactive' | 'critical' | 'unknown' | 'anomaly';
+export type QuickFilterKey =
+  | 'all'
+  | 'overdue'
+  | 'active'
+  | 'warning'
+  | 'inactive'
+  | 'critical'
+  | 'unknown'
+  | 'left'
+  | 'anomaly';
 
 interface HeroBentoDeckProps {
   config: ClanConfigDTO;

@@ -73,10 +73,14 @@ const ACTION_LABELS: Record<string, string> = {
   'config.update': '修改阈值权重',
   'member.import': '批量导入成员',
   'member.update': '更新成员配置',
+  'member.batch_update': '批量更新保护',
   'member.delete': '移出监控名单',
+  'member.batch_delete': '批量移出监控',
   'discovered.check': '检测队友归属',
   'discovered.adopt': '采纳发现队友',
+  'discovered.batch_adopt': '批量采纳队友',
   'discovered.dismiss': '忽略疑似队友',
+  'discovered.batch_dismiss': '批量忽略路人',
   'sync.trigger': '手动触发同步',
   'markers.sync': '同步地图点位',
   'markers.config': '点位同步设置',
@@ -99,11 +103,22 @@ const META_LABELS: Record<string, string> = {
   addedCount: '新增人数',
   updatedCount: '更新人数',
   notFoundCount: '未找到人数',
+  skippedCount: '限流跳过人数',
   matchesQueued: '入队待解析对局',
   rateLimited: '触发限流',
   added: '新增成员',
   updated: '更新成员',
   notFound: '未找到名单',
+  deletedCount: '移出人数',
+  deletedNames: '移出成员名单',
+  updatedNames: '更新成员名单',
+  leftCount: '其中已离队',
+  inClanCount: '其中仍在队',
+  exemptCount: '其中受保护',
+  cleanedSharedCount: '清理共享战绩人数',
+  isExempt: '免清保护状态',
+  exemptReason: '保护原因',
+  exemptUntil: '保护截止日期',
   nickname: '原群昵称 / 备注',
   role: '原队内角色',
   wasExempt: '原免清保护',
@@ -119,6 +134,11 @@ const META_LABELS: Record<string, string> = {
   message: '同步回报',
   checkedCount: '完成检测人数',
   inBoundCount: '命中本战队人数',
+  uncheckedRemaining: '剩余未检测人数',
+  adoptedCount: '采纳人数',
+  adoptedNames: '采纳成员名单',
+  dismissedCount: '忽略人数',
+  dismissedNames: '忽略路人名单',
   detectedClanId: '检测到的 Clan ID',
   syncStatus: '即时同步结果',
   secureCookie: 'HTTPS 安全 Cookie',
@@ -184,6 +204,7 @@ function AuditIcon({ item }: { item: AdminAuditLogDTO }) {
       return <LogOut className="h-4 w-4 text-slate-500 dark:text-slate-400" />;
     case 'clan.delete':
     case 'member.delete':
+    case 'member.batch_delete':
       return <Trash2 className="h-4 w-4 text-rose-600 dark:text-rose-400" />;
     case 'clan.create':
     case 'clan.update':
@@ -195,10 +216,13 @@ function AuditIcon({ item }: { item: AdminAuditLogDTO }) {
     case 'member.import':
       return <UserPlus className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />;
     case 'member.update':
+    case 'member.batch_update':
       return <UserCog className="h-4 w-4 text-amber-600 dark:text-amber-300" />;
     case 'discovered.check':
     case 'discovered.adopt':
+    case 'discovered.batch_adopt':
     case 'discovered.dismiss':
+    case 'discovered.batch_dismiss':
       return <SearchCheck className="h-4 w-4 text-sky-600 dark:text-sky-400" />;
     case 'sync.trigger':
       return <RefreshCw className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />;

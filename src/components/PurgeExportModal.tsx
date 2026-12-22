@@ -198,12 +198,20 @@ export function PurgeExportModal({
 
               <span
                 className={`font-mono-num text-[11px] font-medium ${
-                  result.skippedProtected > 0 ? 'text-amber-700 dark:text-amber-300' : 'text-slate-500 dark:text-slate-400'
+                  result.skippedProtected > 0
+                    ? 'text-amber-700 dark:text-amber-300'
+                    : result.expiredProtected > 0
+                      ? 'text-rose-600 dark:text-rose-400'
+                      : 'text-slate-500 dark:text-slate-400'
                 }`}
               >
                 {result.skippedProtected > 0
-                  ? `已静默跳过 ${result.skippedProtected} 人`
-                  : '当前未命中保护成员'}
+                  ? `已静默跳过 ${result.skippedProtected} 人${
+                      result.expiredProtected > 0 ? ` · ${result.expiredProtected} 人保护已过期` : ''
+                    }`
+                  : result.expiredProtected > 0
+                    ? `${result.expiredProtected} 人保护已过期（已纳入名单）`
+                    : '当前未命中保护成员'}
               </span>
             </div>
 

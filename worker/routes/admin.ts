@@ -927,7 +927,8 @@ adminRoutes.put('/config', async (c) => {
   return c.json({ ok: true });
 });
 
-// Batch import members by PUBG Steam IGN (up to 30 per request = 3 API calls to stay well within 10 RPM)
+// Batch import members by PUBG Steam IGN (up to 30 per request = 3 API calls to stay well within 10 RPM;
+// frontend chunks larger pastes/files sequentially and resumes cleanly on rate limits)
 adminRoutes.post('/members/import', async (c) => {
   const apiKey = c.env.PUBG_API_KEY?.trim();
   if (!apiKey) return c.json({ error: '未配置 PUBG_API_KEY Secret' }, 503);
@@ -936,6 +937,8 @@ adminRoutes.post('/members/import', async (c) => {
     managedClanId?: number;
     names?: string[];
     entries?: Array<{ name: string; nickname?: string }>;
+    batchIndex?: number;
+    totalBatches?: number;
   }>();
 
   const targetClan = await resolveClan(c.env.DB, c.req.query('clan') ?? body.managedClanId);
@@ -954,7 +957,9 @@ adminRoutes.post('/members/import', async (c) => {
     if (!name) continue;
     uniqueMap.set(name.toLowerCase(), { name, nickname: (e.nickname || '').trim() });
   }
-  const entries = Array.from(uniqueMap.values()).slice(0, 30);
+  const allUnique = Array.from(uniqueMap.values());
+  const entries = allUnique.slice(0, 30);
+  const overflowSkipped = allUnique.slice(30).map((e) => e.name);
   if (entries.length === 0) {
     return c.json({ error: '请输入至少一个 PUBG 游戏 ID' }, 400);
   }
@@ -965,8 +970,11 @@ adminRoutes.post('/members/import', async (c) => {
   const added: string[] = [];
   const updated: string[] = [];
   const notFound: string[] = [];
+  const skipped: string[] = [...overflowSkipped];
   let matchesQueued = 0;
   let rateLimited = false;
+  let rateLimitRemaining: number | null = null;
+  let rateLimitReset: number | null = null;
 
   for (let i = 0; i < entries.length; i += 10) {
     const batch = entries.slice(i, i + 10);
@@ -977,6 +985,8 @@ adminRoutes.post('/members/import', async (c) => {
         batch.map((b) => b.name)
       );
       await saveRateLimit(c.env.DB, rateLimit);
+      if (rateLimit.remaining !== null) rateLimitRemaining = rateLimit.remaining;
+      if (rateLimit.reset !== null) rateLimitReset = rateLimit.reset;
 
       const byLowerName = new Map(players.map((p) => [p.name.toLowerCase(), p]));
       const nowIso = new Date().toISOString();
@@ -1106,12 +1116,19 @@ adminRoutes.post('/members/import', async (c) => {
       if (err instanceof PubgApiError && err.status === 429) {
         await saveRateLimit(c.env.DB, err.rateLimit);
         rateLimited = true;
+        if (err.rateLimit.remaining !== null) rateLimitRemaining = err.rateLimit.remaining;
+        if (err.rateLimit.reset !== null) rateLimitReset = err.rateLimit.reset;
+        skipped.unshift(...entries.slice(i).map((rem) => rem.name));
         break;
       }
       return c.json({ error: err instanceof Error ? err.message : '导入失败' }, 500);
     }
   }
 
+  const batchLabel =
+    body.batchIndex && body.totalBatches && body.totalBatches > 1
+      ? `（第 ${body.batchIndex}/${body.totalBatches} 批）`
+      : '';
   const summaryParts = [
     `新增 ${added.length} 人`,
     updated.length > 0 ? `更新 ${updated.length} 人` : '',
@@ -1129,13 +1146,14 @@ adminRoutes.post('/members/import', async (c) => {
     targetType: 'member',
     targetId: String(targetClan.id),
     targetLabel: `${entries.length} 名成员`,
-    summary: `批量导入成员至「${targetClan.clan_name}」：${summaryParts.join('、')}`,
+    summary: `批量导入成员至「${targetClan.clan_name}」${batchLabel}：${summaryParts.join('、')}`,
     detail: {
       meta: {
         requestedCount: entries.length,
         addedCount: added.length,
         updatedCount: updated.length,
         notFoundCount: notFound.length,
+        skippedCount: skipped.length,
         matchesQueued,
         rateLimited,
         added,
@@ -1146,7 +1164,17 @@ adminRoutes.post('/members/import', async (c) => {
     requestHeaders: c.req.raw.headers,
   });
 
-  return c.json({ ok: true, added, updated, notFound, matchesQueued, rateLimited });
+  return c.json({
+    ok: true,
+    added,
+    updated,
+    notFound,
+    skipped,
+    matchesQueued,
+    rateLimited,
+    rateLimitRemaining,
+    rateLimitReset,
+  });
 });
 
 // Update member nickname, role, and private admin-only protection settings
@@ -1310,6 +1338,210 @@ adminRoutes.delete('/members/:accountId', async (c) => {
   return c.json({ ok: true });
 });
 
+// Batch member operations: remove multiple members or toggle private exemption in one atomic call
+adminRoutes.post('/members/batch', async (c) => {
+  const body = await c.req
+    .json<{
+      managedClanId?: number;
+      action?: 'delete' | 'set_exempt';
+      accountIds?: string[];
+      isExempt?: boolean;
+      exemptReason?: string;
+      exemptUntil?: string;
+    }>()
+    .catch(() => ({} as Record<string, undefined>));
+
+  const targetClan = await resolveClan(c.env.DB, c.req.query('clan') ?? body.managedClanId);
+  if (!targetClan) return c.json({ error: '未找到指定战队' }, 404);
+
+  const action = body.action;
+  if (action !== 'delete' && action !== 'set_exempt') {
+    return c.json({ error: '不支持的批量操作类型' }, 400);
+  }
+
+  const accountIds = Array.from(
+    new Set((body.accountIds ?? []).map((id) => String(id).trim()).filter(Boolean))
+  ).slice(0, 200);
+  if (accountIds.length === 0) {
+    return c.json({ error: '请先选择至少一名成员' }, 400);
+  }
+
+  // Query matched rows in 50-item chunks to respect D1 bind-parameter limits
+  const matched: Array<{
+    account_id: string;
+    current_name: string;
+    clan_status: string;
+    is_exempt: number;
+  }> = [];
+  for (let i = 0; i < accountIds.length; i += 50) {
+    const chunk = accountIds.slice(i, i + 50);
+    const placeholders = chunk.map(() => '?').join(',');
+    const res = await c.env.DB.prepare(
+      `SELECT account_id, current_name, clan_status, is_exempt
+       FROM members
+       WHERE managed_clan_id = ? AND account_id IN (${placeholders})`
+    )
+      .bind(targetClan.id, ...chunk)
+      .all<{
+        account_id: string;
+        current_name: string;
+        clan_status: string;
+        is_exempt: number;
+      }>();
+    matched.push(...(res.results ?? []));
+  }
+
+  if (matched.length === 0) {
+    return c.json({ ok: true, count: 0, names: [] });
+  }
+
+  const matchedIds = matched.map((m) => m.account_id);
+  const matchedNames = matched.map((m) => m.current_name);
+
+  if (action === 'delete') {
+    const deleteStmts: D1PreparedStatement[] = [];
+    for (let i = 0; i < matchedIds.length; i += 50) {
+      const chunk = matchedIds.slice(i, i + 50);
+      const placeholders = chunk.map(() => '?').join(',');
+      deleteStmts.push(
+        c.env.DB.prepare(
+          `DELETE FROM members WHERE managed_clan_id = ? AND account_id IN (${placeholders})`
+        ).bind(targetClan.id, ...chunk)
+      );
+    }
+    await c.env.DB.batch(deleteStmts);
+
+    // Preserve shared match/season records for any player still tracked in another managed clan
+    const stillReferenced = new Set<string>();
+    for (let i = 0; i < matchedIds.length; i += 50) {
+      const chunk = matchedIds.slice(i, i + 50);
+      const placeholders = chunk.map(() => '?').join(',');
+      const refs = await c.env.DB.prepare(
+        `SELECT DISTINCT account_id FROM members WHERE account_id IN (${placeholders})`
+      )
+        .bind(...chunk)
+        .all<{ account_id: string }>();
+      for (const r of refs.results ?? []) stillReferenced.add(r.account_id);
+    }
+
+    const orphanIds = matchedIds.filter((id) => !stillReferenced.has(id));
+    if (orphanIds.length > 0) {
+      const cleanupStmts: D1PreparedStatement[] = [];
+      for (let i = 0; i < orphanIds.length; i += 50) {
+        const chunk = orphanIds.slice(i, i + 50);
+        const placeholders = chunk.map(() => '?').join(',');
+        cleanupStmts.push(
+          c.env.DB.prepare(`DELETE FROM member_matches WHERE account_id IN (${placeholders})`).bind(
+            ...chunk
+          ),
+          c.env.DB.prepare(
+            `DELETE FROM member_season_stats WHERE account_id IN (${placeholders})`
+          ).bind(...chunk)
+        );
+      }
+      await c.env.DB.batch(cleanupStmts);
+    }
+
+    const leftCount = matched.filter((m) => m.clan_status === 'left').length;
+    const inClanCount = matched.filter((m) => m.clan_status === 'in_clan').length;
+    const exemptCount = matched.filter((m) => Boolean(m.is_exempt)).length;
+
+    await recordAdminAuditLog(c.env.DB, {
+      managedClanId: targetClan.id,
+      clanName: targetClan.clan_name,
+      category: 'member',
+      action: 'member.batch_delete',
+      targetType: 'member',
+      targetId: String(targetClan.id),
+      targetLabel: `${matched.length} 名成员`,
+      summary: `批量将 ${matched.length} 名成员移出「${targetClan.clan_name}」监控名单${
+        leftCount === matched.length ? '（全部为已离队成员）' : ''
+      }`,
+      detail: {
+        meta: {
+          deletedCount: matched.length,
+          leftCount,
+          inClanCount,
+          exemptCount,
+          cleanedSharedCount: orphanIds.length,
+          deletedNames: matchedNames,
+        },
+      },
+      requestHeaders: c.req.raw.headers,
+    });
+
+    return c.json({ ok: true, count: matched.length, names: matchedNames });
+  }
+
+  // action === 'set_exempt'
+  const nextExempt = Boolean(body.isExempt);
+  const exemptReason =
+    body.exemptReason !== undefined ? String(body.exemptReason).trim() : undefined;
+  const exemptUntil =
+    body.exemptUntil !== undefined ? String(body.exemptUntil).trim() : undefined;
+  const nowIso = new Date().toISOString();
+
+  const updateStmts: D1PreparedStatement[] = [];
+  for (let i = 0; i < matchedIds.length; i += 50) {
+    const chunk = matchedIds.slice(i, i + 50);
+    const placeholders = chunk.map(() => '?').join(',');
+    if (nextExempt) {
+      updateStmts.push(
+        c.env.DB.prepare(
+          `UPDATE members
+           SET is_exempt = 1,
+               exempt_reason = CASE WHEN ? IS NOT NULL THEN ? ELSE exempt_reason END,
+               exempt_until = CASE WHEN ? IS NOT NULL THEN ? ELSE exempt_until END,
+               updated_at = ?
+           WHERE managed_clan_id = ? AND account_id IN (${placeholders})`
+        ).bind(
+          exemptReason ?? null,
+          exemptReason ?? '',
+          exemptUntil ?? null,
+          exemptUntil ?? '',
+          nowIso,
+          targetClan.id,
+          ...chunk
+        )
+      );
+    } else {
+      updateStmts.push(
+        c.env.DB.prepare(
+          `UPDATE members
+           SET is_exempt = 0, exempt_reason = '', exempt_until = '', updated_at = ?
+           WHERE managed_clan_id = ? AND account_id IN (${placeholders})`
+        ).bind(nowIso, targetClan.id, ...chunk)
+      );
+    }
+  }
+  await c.env.DB.batch(updateStmts);
+
+  await recordAdminAuditLog(c.env.DB, {
+    managedClanId: targetClan.id,
+    clanName: targetClan.clan_name,
+    category: 'member',
+    action: 'member.batch_update',
+    targetType: 'member',
+    targetId: String(targetClan.id),
+    targetLabel: `${matched.length} 名成员`,
+    summary: nextExempt
+      ? `批量为「${targetClan.clan_name}」${matched.length} 名成员开启内部免清保护`
+      : `批量取消「${targetClan.clan_name}」${matched.length} 名成员的内部免清保护`,
+    detail: {
+      meta: {
+        updatedCount: matched.length,
+        isExempt: nextExempt,
+        ...(exemptReason ? { exemptReason } : {}),
+        ...(exemptUntil ? { exemptUntil } : {}),
+        updatedNames: matchedNames,
+      },
+    },
+    requestHeaders: c.req.raw.headers,
+  });
+
+  return c.json({ ok: true, count: matched.length, names: matchedNames });
+});
+
 // Trigger one incremental sync step (supports per-clan or all-clans global mode)
 adminRoutes.post('/sync/step', async (c) => {
   const body = await c.req
@@ -1469,9 +1701,9 @@ adminRoutes.get('/discovered', async (c) => {
      LEFT JOIN members m
        ON m.account_id = d.account_id AND m.managed_clan_id = d.managed_clan_id
      WHERE d.managed_clan_id = ? AND d.dismissed = 0 AND m.account_id IS NULL
-     ORDER BY (CASE WHEN ? != '' AND d.detected_clan_id = ? THEN 1 ELSE 0 END) DESC,
+     ORDER BY (CASE WHEN ? != '' AND d.detected_clan_id = ? THEN 0 WHEN d.checked_at IS NULL THEN 1 ELSE 2 END) ASC,
               d.matches_with_clan DESC, d.last_played_at DESC
-     LIMIT 20`
+     LIMIT 50`
   )
     .bind(targetClan.id, boundClan, boundClan)
     .all<{
@@ -1481,6 +1713,7 @@ adminRoutes.get('/discovered', async (c) => {
       last_played_at: string;
       sample_clan_mates: string;
       detected_clan_id: string;
+      checked_at: string | null;
     }>();
 
   const items: DiscoveredTeammateDTO[] = (res.results ?? []).map((r) => {
@@ -1497,6 +1730,7 @@ adminRoutes.get('/discovered', async (c) => {
       lastPlayedAt: r.last_played_at,
       sampleClanMates: mates,
       detectedClanId: r.detected_clan_id,
+      checkedAt: r.checked_at ?? null,
       inBoundClan: Boolean(boundClan && r.detected_clan_id === boundClan),
     };
   });
@@ -1504,7 +1738,7 @@ adminRoutes.get('/discovered', async (c) => {
   return c.json({ items });
 });
 
-// Check up to 10 discovered teammates' live clanId with 1 API call (scoped to active clan)
+// Check up to 10 discovered teammates' live clanId with 1 API call (prioritizing unchecked records first)
 adminRoutes.post('/discovered/check', async (c) => {
   const apiKey = c.env.PUBG_API_KEY?.trim();
   if (!apiKey) return c.json({ error: '未配置 PUBG_API_KEY Secret' }, 503);
@@ -1521,14 +1755,14 @@ adminRoutes.post('/discovered/check', async (c) => {
          LEFT JOIN members m
            ON m.account_id = d.account_id AND m.managed_clan_id = d.managed_clan_id
          WHERE d.managed_clan_id = ? AND d.dismissed = 0 AND m.account_id IS NULL
-         ORDER BY d.matches_with_clan DESC
+         ORDER BY COALESCE(d.checked_at, '') ASC, d.matches_with_clan DESC, d.last_played_at DESC
          LIMIT 10`
       )
         .bind(targetClan.id)
         .all<{ account_id: string }>()
     ).results ?? [];
 
-  if (rows.length === 0) return c.json({ ok: true, checked: 0 });
+  if (rows.length === 0) return c.json({ ok: true, checked: 0, inBoundCount: 0, uncheckedRemaining: 0 });
 
   try {
     const { players, rateLimit } = await fetchPlayersByIds(
@@ -1538,17 +1772,41 @@ adminRoutes.post('/discovered/check', async (c) => {
     );
     await saveRateLimit(c.env.DB, rateLimit);
 
-    if (players.length > 0) {
-      await c.env.DB.batch(
-        players.map((p) =>
+    const nowIso = new Date().toISOString();
+    const returnedIds = new Set(players.map((p) => p.accountId));
+    const updateStmts: D1PreparedStatement[] = players.map((p) =>
+      c.env.DB.prepare(
+        `UPDATE discovered_teammates
+         SET last_name = ?, detected_clan_id = ?, checked_at = ?
+         WHERE managed_clan_id = ? AND account_id = ?`
+      ).bind(p.name, p.clanId, nowIso, targetClan.id, p.accountId)
+    );
+    for (const r of rows) {
+      if (!returnedIds.has(r.account_id)) {
+        updateStmts.push(
           c.env.DB.prepare(
             `UPDATE discovered_teammates
-             SET last_name = ?, detected_clan_id = ?
+             SET checked_at = ?
              WHERE managed_clan_id = ? AND account_id = ?`
-          ).bind(p.name, p.clanId, targetClan.id, p.accountId)
-        )
-      );
+          ).bind(nowIso, targetClan.id, r.account_id)
+        );
+      }
     }
+    if (updateStmts.length > 0) {
+      await c.env.DB.batch(updateStmts);
+    }
+
+    const remainingRow = await c.env.DB.prepare(
+      `SELECT COUNT(*) AS cnt
+       FROM discovered_teammates d
+       LEFT JOIN members m
+         ON m.account_id = d.account_id AND m.managed_clan_id = d.managed_clan_id
+       WHERE d.managed_clan_id = ? AND d.dismissed = 0 AND m.account_id IS NULL AND d.checked_at IS NULL`
+    )
+      .bind(targetClan.id)
+      .first<{ cnt: number }>();
+    const uncheckedRemaining = Number(remainingRow?.cnt ?? 0);
+
     const inBoundCount = targetClan.clan_id
       ? players.filter((p) => p.clanId === targetClan.clan_id).length
       : 0;
@@ -1568,11 +1826,12 @@ adminRoutes.post('/discovered/check', async (c) => {
           requestedCount: rows.length,
           checkedCount: players.length,
           inBoundCount,
+          uncheckedRemaining,
         },
       },
       requestHeaders: c.req.raw.headers,
     });
-    return c.json({ ok: true, checked: players.length });
+    return c.json({ ok: true, checked: players.length, inBoundCount, uncheckedRemaining });
   } catch (err) {
     if (err instanceof PubgApiError) {
       await saveRateLimit(c.env.DB, err.rateLimit);
@@ -1681,6 +1940,190 @@ adminRoutes.post('/discovered/:accountId/dismiss', async (c) => {
   });
 
   return c.json({ ok: true });
+});
+
+// Batch adopt in-bound discovered teammates or dismiss confirmed non-clan outsiders
+adminRoutes.post('/discovered/batch', async (c) => {
+  const body = await c.req
+    .json<{
+      action?: 'adopt' | 'dismiss';
+      mode?: 'selected' | 'in_bound' | 'outsiders';
+      accountIds?: string[];
+    }>()
+    .catch(() => ({} as Record<string, undefined>));
+
+  const targetClan = await resolveClan(c.env.DB, c.req.query('clan'));
+  if (!targetClan) return c.json({ error: '未找到指定战队' }, 404);
+
+  const action = body.action;
+  if (action !== 'adopt' && action !== 'dismiss') {
+    return c.json({ error: '不支持的批量发现操作' }, 400);
+  }
+
+  const boundClan = targetClan.clan_id || '';
+  let targets: Array<{ account_id: string; last_name: string; detected_clan_id: string }> = [];
+
+  if (body.mode === 'in_bound' && action === 'adopt') {
+    if (!boundClan) {
+      return c.json({ error: '请先绑定官方 Clan ID 后再一键采纳本队成员' }, 400);
+    }
+    const res = await c.env.DB.prepare(
+      `SELECT d.account_id, d.last_name, d.detected_clan_id
+       FROM discovered_teammates d
+       LEFT JOIN members m
+         ON m.account_id = d.account_id AND m.managed_clan_id = d.managed_clan_id
+       WHERE d.managed_clan_id = ? AND d.dismissed = 0 AND m.account_id IS NULL
+         AND d.detected_clan_id = ?
+       ORDER BY d.matches_with_clan DESC
+       LIMIT 30`
+    )
+      .bind(targetClan.id, boundClan)
+      .all<{ account_id: string; last_name: string; detected_clan_id: string }>();
+    targets = res.results ?? [];
+  } else if (body.mode === 'outsiders' && action === 'dismiss') {
+    const res = await c.env.DB.prepare(
+      `SELECT d.account_id, d.last_name, d.detected_clan_id
+       FROM discovered_teammates d
+       LEFT JOIN members m
+         ON m.account_id = d.account_id AND m.managed_clan_id = d.managed_clan_id
+       WHERE d.managed_clan_id = ? AND d.dismissed = 0 AND m.account_id IS NULL
+         AND d.checked_at IS NOT NULL
+         AND (? = '' OR d.detected_clan_id != ?)
+       ORDER BY d.matches_with_clan DESC
+       LIMIT 100`
+    )
+      .bind(targetClan.id, boundClan, boundClan)
+      .all<{ account_id: string; last_name: string; detected_clan_id: string }>();
+    targets = res.results ?? [];
+  } else {
+    const ids = Array.from(
+      new Set((body.accountIds ?? []).map((id) => String(id).trim()).filter(Boolean))
+    ).slice(0, 100);
+    if (ids.length === 0) return c.json({ error: '请选择至少一名发现队友' }, 400);
+    for (let i = 0; i < ids.length; i += 50) {
+      const chunk = ids.slice(i, i + 50);
+      const placeholders = chunk.map(() => '?').join(',');
+      const res = await c.env.DB.prepare(
+        `SELECT d.account_id, d.last_name, d.detected_clan_id
+         FROM discovered_teammates d
+         LEFT JOIN members m
+           ON m.account_id = d.account_id AND m.managed_clan_id = d.managed_clan_id
+         WHERE d.managed_clan_id = ? AND d.dismissed = 0 AND m.account_id IS NULL
+           AND d.account_id IN (${placeholders})`
+      )
+        .bind(targetClan.id, ...chunk)
+        .all<{ account_id: string; last_name: string; detected_clan_id: string }>();
+      targets.push(...(res.results ?? []));
+    }
+  }
+
+  if (targets.length === 0) {
+    return c.json({ ok: true, count: 0, names: [] });
+  }
+
+  const names = targets.map((t) => t.last_name);
+
+  if (action === 'dismiss') {
+    const stmts: D1PreparedStatement[] = [];
+    for (let i = 0; i < targets.length; i += 50) {
+      const chunk = targets.slice(i, i + 50).map((t) => t.account_id);
+      const placeholders = chunk.map(() => '?').join(',');
+      stmts.push(
+        c.env.DB.prepare(
+          `UPDATE discovered_teammates SET dismissed = 1
+           WHERE managed_clan_id = ? AND account_id IN (${placeholders})`
+        ).bind(targetClan.id, ...chunk)
+      );
+    }
+    await c.env.DB.batch(stmts);
+
+    await recordAdminAuditLog(c.env.DB, {
+      managedClanId: targetClan.id,
+      clanName: targetClan.clan_name,
+      category: 'discovered',
+      action: 'discovered.batch_dismiss',
+      targetType: 'discovered',
+      targetId: String(targetClan.id),
+      targetLabel: `${targets.length} 名疑似队友`,
+      summary: `批量忽略「${targetClan.clan_name}」${targets.length} 名非本队路人`,
+      detail: {
+        meta: {
+          dismissedCount: targets.length,
+          dismissedNames: names,
+        },
+      },
+      requestHeaders: c.req.raw.headers,
+    });
+
+    return c.json({ ok: true, count: targets.length, names });
+  }
+
+  // action === 'adopt'
+  const nowIso = new Date().toISOString();
+  await c.env.DB.batch(
+    targets.map((row) => {
+      const clanStatus = boundClan
+        ? row.detected_clan_id === boundClan
+          ? 'in_clan'
+          : row.detected_clan_id
+            ? 'left'
+            : 'unknown'
+        : 'unknown';
+      return c.env.DB.prepare(
+        `INSERT OR IGNORE INTO members
+          (managed_clan_id, account_id, current_name, previous_names, nickname, role, clan_id, clan_status, ban_type,
+           first_seen_at, created_at, updated_at)
+         VALUES (?, ?, ?, '[]', '', 'member', ?, ?, 'Innocent', ?, ?, ?)`
+      ).bind(
+        targetClan.id,
+        row.account_id,
+        row.last_name,
+        row.detected_clan_id,
+        clanStatus,
+        nowIso,
+        nowIso,
+        nowIso
+      );
+    })
+  );
+
+  for (const row of targets) {
+    await backfillLastMatchAt(c.env.DB, targetClan.id, row.account_id);
+  }
+
+  let sync = undefined;
+  try {
+    sync = await runSyncStep(c.env.DB, c.env, 'manual', {
+      managedClanId: targetClan.id,
+      targetAccountIds: targets.slice(0, 10).map((t) => t.account_id),
+      skipClanRefresh: true,
+    });
+  } catch {
+    // Members are already added; cron will hydrate remaining records
+  }
+
+  await recordAdminAuditLog(c.env.DB, {
+    managedClanId: targetClan.id,
+    clanName: targetClan.clan_name,
+    category: 'discovered',
+    action: 'discovered.batch_adopt',
+    targetType: 'discovered',
+    targetId: String(targetClan.id),
+    targetLabel: `${targets.length} 名成员`,
+    summary: `批量采纳 ${targets.length} 名发现队友加入「${targetClan.clan_name}」监控名单`,
+    detail: {
+      meta: {
+        adoptedCount: targets.length,
+        adoptedNames: names,
+        syncStatus: sync?.status ?? null,
+        playersSynced: sync?.playersSynced ?? 0,
+        matchesFetched: sync?.matchesFetched ?? 0,
+      },
+    },
+    requestHeaders: c.req.raw.headers,
+  });
+
+  return c.json({ ok: true, count: targets.length, names, sync });
 });
 
 // ============================================================

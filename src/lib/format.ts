@@ -1,3 +1,4 @@
+import { selectPurgeCandidates } from '../../shared/member-exemption';
 import { compareMembers } from '../../shared/member-sort';
 import type { ActivityStatus, MemberSummaryDTO } from '../../shared/types';
 
@@ -155,25 +156,12 @@ export function buildPurgeExport(params: {
   isAdmin: boolean;
   excludeProtected: boolean;
   format: 'text' | 'markdown' | 'csv';
-}): { count: number; skippedProtected: number; text: string } {
-  let skippedProtected = 0;
-  const targets = params.members
-    .filter((m) => {
-      const isLeft = m.clanStatus === 'left' || m.banType !== 'Innocent';
-      const isUnknown = m.inactiveDays === null;
-      const isOver = m.inactiveDays !== null && m.inactiveDays >= params.days;
-      const matched =
-        isOver || (params.includeUnknown && isUnknown) || (params.includeLeft && isLeft);
-      if (!matched) return false;
-      if (params.isAdmin && params.excludeProtected && m.isExempt) {
-        skippedProtected++;
-        return false;
-      }
-      return true;
-    })
-    .sort((a, b) => compareMembers(a, b, 'inactive_desc'));
+  todayShanghai?: string;
+}): { count: number; skippedProtected: number; expiredProtected: number; text: string } {
+  const { targets: rawTargets, skippedProtected, expiredProtected } = selectPurgeCandidates(params);
+  const targets = [...rawTargets].sort((a, b) => compareMembers(a, b, 'inactive_desc'));
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = params.todayShanghai ?? new Date().toISOString().slice(0, 10);
 
   if (params.format === 'csv') {
     const header = '游戏ID,备注,活跃状态,未活跃时长,最后对局,14天场次,战队归属,封禁状态';
@@ -191,7 +179,12 @@ export function buildPurgeExport(params: {
         .map((v) => `"${String(v).replace(/"/g, '""')}"`)
         .join(',')
     );
-    return { count: targets.length, skippedProtected, text: [header, ...rows].join('\n') };
+    return {
+      count: targets.length,
+      skippedProtected,
+      expiredProtected,
+      text: [header, ...rows].join('\n'),
+    };
   }
 
   if (params.format === 'markdown') {
@@ -205,7 +198,12 @@ export function buildPurgeExport(params: {
         .join(' / ');
       return `| ${m.currentName} | ${m.nickname || '—'} | ${formatInactiveLabel(m)} | ${flags || '—'} |`;
     });
-    return { count: targets.length, skippedProtected, text: [head, ...rows].join('\n') };
+    return {
+      count: targets.length,
+      skippedProtected,
+      expiredProtected,
+      text: [head, ...rows].join('\n'),
+    };
   }
 
   const lines = [
@@ -223,5 +221,10 @@ export function buildPurgeExport(params: {
     '如有特殊情况未能上线，请私信管理报备。',
   ];
 
-  return { count: targets.length, skippedProtected, text: lines.join('\n') };
+  return {
+    count: targets.length,
+    skippedProtected,
+    expiredProtected,
+    text: lines.join('\n'),
+  };
 }

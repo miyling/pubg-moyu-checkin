@@ -2,11 +2,18 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it, vi } from 'vitest';
+import {
+  isExemptionActive,
+  isExemptionExpired,
+  selectPurgeCandidates,
+} from '../shared/member-exemption';
 import type {
   AdminAuditLogListResponse,
   DashboardPayload,
+  DiscoveredTeammateDTO,
   MatchRosterDTO,
   MemberDetailDTO,
+  MemberSummaryDTO,
   SyncRunDTO,
 } from '../shared/types';
 import { createSqliteD1 } from '../server/d1-sqlite';
@@ -2161,5 +2168,442 @@ describe('clan membership leave/rejoin asymmetric debounce (10 rounds + 24h) & e
       globalThis.fetch = originalFetch;
       close();
     }
+  });
+});
+
+describe('v1.3.0 admin batch workflows, discovered rotation, chunked import & exemption expiry', () => {
+  const migrationsDir = path.resolve(process.cwd(), 'migrations');
+
+  it('batch-updates exemptions and batch-deletes members while preserving multi-clan shared records and writing 1 audit log', async () => {
+    const { db, close } = createSqliteD1(':memory:', migrationsDir);
+    try {
+      const env: WorkerEnv = {
+        DB: db,
+        ADMIN_PASSWORD: 'pw',
+        SESSION_SECRET: '0123456789abcdef0123456789abcdef',
+        DEFAULT_SHARD: 'steam',
+      };
+      const token = await createSessionToken(env);
+      const cookie = `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`;
+      const nowIso = '2026-12-22T08:00:00.000Z';
+
+      await db.batch([
+        db.prepare("UPDATE clans SET slug = 'cj', clan_name = 'CJ One' WHERE id = 1"),
+        db
+          .prepare(
+            `INSERT INTO clans (id, slug, clan_id, clan_name, clan_tag, shard, is_default, created_at, updated_at)
+             VALUES (2, 'cj2', '', 'CJ Two', 'CJ2', 'steam', 0, ?, ?)`
+          )
+          .bind(nowIso, nowIso),
+        db
+          .prepare(
+            `INSERT INTO members (managed_clan_id, account_id, current_name, clan_status, first_seen_at, created_at, updated_at)
+             VALUES (1, 'account.left1', 'LeftOne', 'left', ?, ?, ?)`
+          )
+          .bind(nowIso, nowIso, nowIso),
+        db
+          .prepare(
+            `INSERT INTO members (managed_clan_id, account_id, current_name, clan_status, first_seen_at, created_at, updated_at)
+             VALUES (1, 'account.shared1', 'SharedHero', 'left', ?, ?, ?)`
+          )
+          .bind(nowIso, nowIso, nowIso),
+        db
+          .prepare(
+            `INSERT INTO members (managed_clan_id, account_id, current_name, clan_status, first_seen_at, created_at, updated_at)
+             VALUES (2, 'account.shared1', 'SharedHero', 'in_clan', ?, ?, ?)`
+          )
+          .bind(nowIso, nowIso, nowIso),
+        db
+          .prepare(
+            `INSERT INTO member_matches (match_id, account_id, match_created_at, match_date, game_mode, match_type, map_name, is_valid_activity)
+             VALUES ('m-left1', 'account.left1', ?, '2026-12-22', 'squad', 'official', 'Baltic_Main', 1)`
+          )
+          .bind(nowIso),
+        db
+          .prepare(
+            `INSERT INTO member_matches (match_id, account_id, match_created_at, match_date, game_mode, match_type, map_name, is_valid_activity)
+             VALUES ('m-shared1', 'account.shared1', ?, '2026-12-22', 'squad', 'official', 'Baltic_Main', 1)`
+          )
+          .bind(nowIso),
+      ]);
+
+      // 1. Batch enable exemption
+      const exOn = await app.fetch(
+        new Request('http://localhost/api/admin/members/batch?clan=cj', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: cookie },
+          body: JSON.stringify({
+            action: 'set_exempt',
+            accountIds: ['account.left1', 'account.shared1'],
+            isExempt: true,
+            exemptReason: '出差',
+            exemptUntil: '2026-12-31',
+          }),
+        }),
+        env
+      );
+      expect(exOn.status).toBe(200);
+      expect(await exOn.json()).toEqual({
+        ok: true,
+        count: 2,
+        names: ['LeftOne', 'SharedHero'],
+      });
+
+      // 2. Batch disable exemption (clears reason & date)
+      const exOff = await app.fetch(
+        new Request('http://localhost/api/admin/members/batch?clan=cj', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: cookie },
+          body: JSON.stringify({
+            action: 'set_exempt',
+            accountIds: ['account.left1'],
+            isExempt: false,
+          }),
+        }),
+        env
+      );
+      expect(exOff.status).toBe(200);
+      const afterOff = await db
+        .prepare("SELECT is_exempt, exempt_reason, exempt_until FROM members WHERE managed_clan_id = 1 AND account_id = 'account.left1'")
+        .first<{ is_exempt: number; exempt_reason: string; exempt_until: string }>();
+      expect(afterOff).toEqual({ is_exempt: 0, exempt_reason: '', exempt_until: '' });
+
+      // 3. Batch delete both from Clan #1 -> orphan LeftOne's matches deleted, SharedHero's matches preserved for Clan #2!
+      const delRes = await app.fetch(
+        new Request('http://localhost/api/admin/members/batch?clan=cj', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: cookie },
+          body: JSON.stringify({
+            action: 'delete',
+            accountIds: ['account.left1', 'account.shared1'],
+          }),
+        }),
+        env
+      );
+      expect(delRes.status).toBe(200);
+      expect(await delRes.json()).toEqual({
+        ok: true,
+        count: 2,
+        names: ['LeftOne', 'SharedHero'],
+      });
+
+      const remainingMatches = (
+        await db.prepare('SELECT account_id FROM member_matches').all<{ account_id: string }>()
+      ).results ?? [];
+      expect(remainingMatches).toEqual([{ account_id: 'account.shared1' }]);
+
+      const logs = (await (
+        await app.fetch(
+          new Request('http://localhost/api/admin/audit-logs?scope=clan&clan=cj', {
+            headers: { Cookie: cookie },
+          }),
+          env
+        )
+      ).json()) as AdminAuditLogListResponse;
+      expect(logs.items.map((i) => i.action)).toEqual([
+        'member.batch_delete',
+        'member.batch_update',
+        'member.batch_update',
+      ]);
+      expect(logs.items[0].detail.meta).toMatchObject({
+        deletedCount: 2,
+        leftCount: 2,
+        cleanedSharedCount: 1,
+      });
+    } finally {
+      close();
+    }
+  });
+
+  it('rotates discovered teammate checks via checked_at without getting stuck on solo players and supports batch adopt/dismiss', async () => {
+    const { db, close } = createSqliteD1(':memory:', migrationsDir);
+    const originalFetch = globalThis.fetch;
+    try {
+      const env: WorkerEnv = {
+        DB: db,
+        PUBG_API_KEY: 'test-key',
+        ADMIN_PASSWORD: 'pw',
+        SESSION_SECRET: '0123456789abcdef0123456789abcdef',
+        DEFAULT_SHARD: 'steam',
+      };
+      const token = await createSessionToken(env);
+      const cookie = `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`;
+      const boundClan = 'clan.bound1';
+      const nowIso = '2026-12-22T08:00:00.000Z';
+
+      await db
+        .prepare("UPDATE clans SET slug = 'cj', clan_id = ?, clan_name = 'CJ One' WHERE id = 1")
+        .bind(boundClan)
+        .run();
+
+      // Seed 12 discovered teammates: top 10 are solo/outsiders, #11 is in boundClan, #12 stays unchecked initially
+      const stmts: D1PreparedStatement[] = [];
+      for (let i = 1; i <= 12; i++) {
+        stmts.push(
+          db
+            .prepare(
+              `INSERT INTO discovered_teammates
+                (managed_clan_id, account_id, last_name, matches_with_clan, last_played_at, sample_clan_mates)
+               VALUES (1, ?, ?, ?, ?, '["Alpha"]')`
+            )
+            .bind(`account.d${String(i).padStart(2, '0')}`, `Peer_${i}`, 20 - i, nowIso)
+        );
+      }
+      await db.batch(stmts);
+
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: RequestInfo | URL) => {
+          const url = String(input);
+          if (url.includes('/players?filter%5BplayerIds%5D=')) {
+            const rawIds = decodeURIComponent(url.split('filter%5BplayerIds%5D=')[1] ?? '');
+            const ids = rawIds.split(',').filter(Boolean);
+            return new Response(
+              JSON.stringify({
+                data: ids.map((id) => ({
+                  id,
+                  attributes: {
+                    name: id.replace('account.d', 'Peer_'),
+                    // d01..d05 solo (empty clanId!), d06..d10 other clan, d11 in boundClan, d12 other clan
+                    clanId:
+                      id === 'account.d11'
+                        ? boundClan
+                        : Number(id.slice(-2)) <= 5
+                          ? ''
+                          : 'clan.other',
+                    banType: 'Innocent',
+                  },
+                  relationships: { matches: { data: [] } },
+                })),
+              }),
+              {
+                status: 200,
+                headers: {
+                  'x-ratelimit-limit': '10',
+                  'x-ratelimit-remaining': '9',
+                  'x-ratelimit-reset': String(Math.floor(Date.now() / 1000) + 60),
+                },
+              }
+            );
+          }
+          return new Response(null, { status: 404 });
+        })
+      );
+
+      // Check #1: checks top 10 (d01..d10), stamps checked_at even on solo players (d01..d05), 2 unchecked remain
+      const chk1 = (await (
+        await app.fetch(
+          new Request('http://localhost/api/admin/discovered/check?clan=cj', {
+            method: 'POST',
+            headers: { Cookie: cookie },
+          }),
+          env
+        )
+      ).json()) as { checked: number; inBoundCount: number; uncheckedRemaining: number };
+      expect(chk1).toMatchObject({ checked: 10, inBoundCount: 0, uncheckedRemaining: 2 });
+
+      // Dismiss outsiders BEFORE check #2 -> must dismiss ONLY the 10 checked outsiders, NOT unchecked d11/d12!
+      const dismissOutsiders = (await (
+        await app.fetch(
+          new Request('http://localhost/api/admin/discovered/batch?clan=cj', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Cookie: cookie },
+            body: JSON.stringify({ action: 'dismiss', mode: 'outsiders' }),
+          }),
+          env
+        )
+      ).json()) as { ok: boolean; count: number };
+      expect(dismissOutsiders).toMatchObject({ ok: true, count: 10 });
+
+      // Check #2: checks the remaining 2 (d11, d12), finds d11 in boundClan!
+      const chk2 = (await (
+        await app.fetch(
+          new Request('http://localhost/api/admin/discovered/check?clan=cj', {
+            method: 'POST',
+            headers: { Cookie: cookie },
+          }),
+          env
+        )
+      ).json()) as { checked: number; inBoundCount: number; uncheckedRemaining: number };
+      expect(chk2).toMatchObject({ checked: 2, inBoundCount: 1, uncheckedRemaining: 0 });
+
+      // GET /discovered shows both remaining items with checkedAt populated & d11 first
+      const discList = (await (
+        await app.fetch(
+          new Request('http://localhost/api/admin/discovered?clan=cj', {
+            headers: { Cookie: cookie },
+          }),
+          env
+        )
+      ).json()) as { items: DiscoveredTeammateDTO[] };
+      expect(discList.items).toHaveLength(2);
+      expect(discList.items[0]).toMatchObject({ accountId: 'account.d11', inBoundClan: true });
+      expect(discList.items[0].checkedAt).not.toBeNull();
+
+      // Batch adopt all in-bound discovered teammates -> adopts d11 only
+      const adoptRes = (await (
+        await app.fetch(
+          new Request('http://localhost/api/admin/discovered/batch?clan=cj', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Cookie: cookie },
+            body: JSON.stringify({ action: 'adopt', mode: 'in_bound' }),
+          }),
+          env
+        )
+      ).json()) as { ok: boolean; count: number; names: string[] };
+      expect(adoptRes).toMatchObject({ ok: true, count: 1, names: ['Peer_11'] });
+
+      const adoptedRow = await db
+        .prepare("SELECT account_id FROM members WHERE managed_clan_id = 1 AND account_id = 'account.d11'")
+        .first<{ account_id: string }>();
+      expect(adoptedRow).toEqual({ account_id: 'account.d11' });
+    } finally {
+      globalThis.fetch = originalFetch;
+      close();
+    }
+  });
+
+  it('returns skipped names and rateLimitReset when /members/import hits 429 mid-chunk', async () => {
+    const { db, close } = createSqliteD1(':memory:', migrationsDir);
+    const originalFetch = globalThis.fetch;
+    try {
+      const env: WorkerEnv = {
+        DB: db,
+        PUBG_API_KEY: 'test-key',
+        ADMIN_PASSWORD: 'pw',
+        SESSION_SECRET: '0123456789abcdef0123456789abcdef',
+        DEFAULT_SHARD: 'steam',
+      };
+      const token = await createSessionToken(env);
+      const cookie = `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`;
+      const resetTs = Math.floor(Date.now() / 1000) + 45;
+      let callCount = 0;
+
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: RequestInfo | URL) => {
+          const url = String(input);
+          if (url.includes('/players?filter%5BplayerNames%5D=')) {
+            callCount++;
+            if (callCount === 2) {
+              return new Response(JSON.stringify({ errors: [{ title: 'Too Many Requests' }] }), {
+                status: 429,
+                headers: {
+                  'x-ratelimit-limit': '10',
+                  'x-ratelimit-remaining': '0',
+                  'x-ratelimit-reset': String(resetTs),
+                },
+              });
+            }
+            const raw = decodeURIComponent(url.split('filter%5BplayerNames%5D=')[1] ?? '');
+            const names = raw.split(',').filter(Boolean);
+            return new Response(
+              JSON.stringify({
+                data: names.map((name, idx) => ({
+                  id: `account.imp_${idx}`,
+                  attributes: { name, clanId: '', banType: 'Innocent' },
+                  relationships: { matches: { data: [] } },
+                })),
+              }),
+              {
+                status: 200,
+                headers: {
+                  'x-ratelimit-limit': '10',
+                  'x-ratelimit-remaining': '0',
+                  'x-ratelimit-reset': String(resetTs),
+                },
+              }
+            );
+          }
+          return new Response(null, { status: 404 });
+        })
+      );
+
+      const names15 = Array.from({ length: 15 }, (_, idx) => `Player_${idx + 1}`);
+      const res = await app.fetch(
+        new Request('http://localhost/api/admin/members/import', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: cookie },
+          body: JSON.stringify({ names: names15, batchIndex: 1, totalBatches: 2 }),
+        }),
+        env
+      );
+      expect(res.status).toBe(200);
+      const json = (await res.json()) as {
+        added: string[];
+        skipped: string[];
+        rateLimited: boolean;
+        rateLimitReset: number | null;
+      };
+      expect(json.added).toHaveLength(10);
+      expect(json.skipped).toEqual(['Player_11', 'Player_12', 'Player_13', 'Player_14', 'Player_15']);
+      expect(json.rateLimited).toBe(true);
+      expect(json.rateLimitReset).toBe(resetTs);
+    } finally {
+      globalThis.fetch = originalFetch;
+      close();
+    }
+  });
+
+  it('respects exemptUntil expiration in exemption helpers and buildPurgeExport', () => {
+    const today = '2026-12-22';
+    expect(isExemptionExpired('', today)).toBe(false);
+    expect(isExemptionExpired('2026-12-22', today)).toBe(false);
+    expect(isExemptionExpired('2026-12-23', today)).toBe(false);
+    expect(isExemptionExpired('2026-12-21', today)).toBe(true);
+    expect(isExemptionActive({ isExempt: true, exemptUntil: '' }, today)).toBe(true);
+    expect(isExemptionActive({ isExempt: true, exemptUntil: '2026-12-22' }, today)).toBe(true);
+    expect(isExemptionActive({ isExempt: true, exemptUntil: '2026-12-21' }, today)).toBe(false);
+    expect(isExemptionActive({ isExempt: false, exemptUntil: '2026-12-30' }, today)).toBe(false);
+
+    const makeMember = (
+      name: string,
+      opts: Partial<MemberSummaryDTO> = {}
+    ): MemberSummaryDTO => ({
+      accountId: `account.${name}`,
+      currentName: name,
+      previousNames: [],
+      nickname: '',
+      role: 'member',
+      clanId: 'clan.1',
+      clanStatus: 'in_clan',
+      banType: 'Innocent',
+      status: 'critical',
+      lastMatchAt: '2026-11-01T00:00:00Z',
+      firstSeenAt: '2026-10-01T00:00:00Z',
+      lastSyncedAt: '2026-12-22T00:00:00Z',
+      inactiveHours: 1200,
+      inactiveDays: 50,
+      firstSeenDaysAgo: 80,
+      matches14d: 0,
+      squadMatches14d: 0,
+      wins14d: 0,
+      hours14d: 0,
+      matches30d: 0,
+      score: { total: 0, matchPts: 0, hourPts: 0, squadPts: 0 },
+      spark14: [],
+      hasAnomaly: false,
+      ...opts,
+    });
+
+    const members: MemberSummaryDTO[] = [
+      makeMember('ActiveExempt', { isExempt: true, exemptUntil: '2026-12-31' }),
+      makeMember('ExpiredExempt', { isExempt: true, exemptUntil: '2026-12-20' }),
+      makeMember('NormalOverdue', { isExempt: false }),
+    ];
+
+    const selected = selectPurgeCandidates({
+      members,
+      days: 10,
+      includeLeft: true,
+      includeUnknown: true,
+      isAdmin: true,
+      excludeProtected: true,
+      todayShanghai: today,
+    });
+
+    expect(selected.skippedProtected).toBe(1);
+    expect(selected.expiredProtected).toBe(1);
+    expect(selected.targets.map((m) => m.currentName)).toEqual(['ExpiredExempt', 'NormalOverdue']);
   });
 });

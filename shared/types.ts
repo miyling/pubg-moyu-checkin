@@ -265,6 +265,7 @@ export interface DiscoveredTeammateDTO {
   lastPlayedAt: string;
   sampleClanMates: string[];
   detectedClanId: string;
+  checkedAt: string | null;
   inBoundClan: boolean;
 }
 
@@ -370,10 +371,14 @@ export type AdminAuditAction =
   | 'config.update'
   | 'member.import'
   | 'member.update'
+  | 'member.batch_update'
   | 'member.delete'
+  | 'member.batch_delete'
   | 'discovered.check'
   | 'discovered.adopt'
+  | 'discovered.batch_adopt'
   | 'discovered.dismiss'
+  | 'discovered.batch_dismiss'
   | 'sync.trigger'
   | 'markers.sync'
   | 'markers.config';
