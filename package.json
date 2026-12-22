@@ -1,7 +1,7 @@
 {
   "name": "pubg-moyu-checkin",
   "private": true,
-  "version": "1.2.2",
+  "version": "1.3.0",
   "type": "module",
   "packageManager": "pnpm@12.21.0",
   "scripts": {
