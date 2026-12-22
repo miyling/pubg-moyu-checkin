@@ -348,7 +348,7 @@ export function MemberDetailDrawer({
                           <div
                             key={c.date}
                             title={`${c.date}：${c.matches} 局（战队开黑 ${c.squad} 局${c.wins > 0 ? ` · ${c.wins} 吃鸡` : ''}）`}
-                            className={`relative aspect-square rounded-[4px] transition-transform hover:scale-115 ${lv}`}
+                            className={`relative aspect-square rounded-[4px] transition-transform hover:z-10 hover:scale-115 ${lv}`}
                           >
                             {c.squad > 0 && (
                               <span className="absolute right-[2px] bottom-[2px] h-1 w-1 rounded-full bg-amber-400" />

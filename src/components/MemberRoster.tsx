@@ -511,7 +511,7 @@ export function MemberRoster({
       )}
 
       {/* Desktop Table View (md and up) */}
-      <div className="bento-surface hidden overflow-x-auto rounded-2xl md:block">
+      <div className="bento-surface hidden overflow-x-auto overflow-y-hidden rounded-2xl md:block">
         <table className="w-full border-collapse text-sm">
           <thead>
             <tr className="border-b border-slate-900/[0.08] bg-slate-900/[0.03] text-left text-xs font-semibold text-slate-500 dark:border-white/[0.08] dark:bg-[#0c1017]/80 dark:text-slate-400">

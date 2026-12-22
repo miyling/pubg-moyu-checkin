@@ -495,8 +495,8 @@ export function AnalyticsPanel({
             )}
           </div>
 
-          <div className="overflow-x-auto">
-            <div className="min-w-[480px] space-y-1.5">
+          <div className="-mx-1.5 -my-1.5 overflow-x-auto overflow-y-hidden">
+            <div className="min-w-[480px] space-y-1.5 px-1.5 py-1.5">
               {/* Hour header row */}
               <div className="grid grid-cols-[36px_repeat(24,minmax(0,1fr))] items-center gap-1 text-[10px] text-slate-400 dark:text-slate-500">
                 <span />
@@ -533,7 +533,7 @@ export function AnalyticsPanel({
                         className={`aspect-square max-h-7 w-full rounded-[4px] transition-transform cursor-pointer ${getHeatCellClass(
                           cell.matches,
                           maxSlotMatches
-                        )} ${isActive ? 'scale-110 ring-1 ring-amber-500 dark:ring-amber-300' : ''}`}
+                        )} ${isActive ? 'relative z-10 scale-[1.08] ring-1 ring-amber-500 dark:ring-amber-300' : ''}`}
                       />
                     );
                   })}
