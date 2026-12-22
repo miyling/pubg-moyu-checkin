@@ -241,6 +241,16 @@ export function MemberDetailDrawer({
                           <Chip size="sm" variant="soft" color={STATUS_META[detail.status].chipColor}>
                             {STATUS_META[detail.status].label}
                           </Chip>
+                          {detail.clanStatus === 'left' && (
+                            <Chip size="sm" variant="soft" color="danger">
+                              已离队
+                            </Chip>
+                          )}
+                          {detail.banType !== 'Innocent' && (
+                            <Chip size="sm" variant="primary" color="danger">
+                              {detail.banType === 'TemporaryBan' ? '临时封禁' : '永久封禁'}
+                            </Chip>
+                          )}
                         </div>
                         {detail.nickname && (
                           <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{detail.nickname}</div>

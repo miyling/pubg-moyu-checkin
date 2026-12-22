@@ -29,7 +29,7 @@ import {
   fetchPlayersByNames,
   PubgApiError,
 } from '../lib/pubg';
-import { runSyncStep, saveRateLimit } from '../lib/sync';
+import { evaluateClanMembershipTransition, runSyncStep, saveRateLimit } from '../lib/sync';
 import {
   getAdminTacticalMapSyncStatus,
   resetTacticalMapMarkersCache,
@@ -85,7 +85,9 @@ async function recalculateMemberClanStatus(
          WHEN clan_id = ? THEN 'in_clan'
          WHEN last_synced_at IS NOT NULL THEN 'left'
          ELSE 'unknown'
-       END
+       END,
+           clan_rejoin_streak = 0,
+           clan_rejoin_since = NULL
        WHERE managed_clan_id = ?`
     )
     .bind(boundClanId, managedClanId)
@@ -994,24 +996,47 @@ adminRoutes.post('/members/import', async (c) => {
             : 'unknown';
 
         const existing = await c.env.DB.prepare(
-          'SELECT account_id FROM members WHERE managed_clan_id = ? AND account_id = ?'
+          `SELECT account_id, clan_id, clan_status, clan_rejoin_streak, clan_rejoin_since, last_synced_at
+           FROM members
+           WHERE managed_clan_id = ? AND account_id = ?`
         )
           .bind(targetClan.id, p.accountId)
-          .first<{ account_id: string }>();
+          .first<{
+            account_id: string;
+            clan_id: string;
+            clan_status: string;
+            clan_rejoin_streak: number;
+            clan_rejoin_since: string | null;
+            last_synced_at: string | null;
+          }>();
 
         if (existing) {
+          const transition = evaluateClanMembershipTransition({
+            boundClanId: boundClan,
+            prevStatus: existing.clan_status,
+            prevClanId: existing.clan_id,
+            prevRejoinStreak: existing.clan_rejoin_streak,
+            prevRejoinSince: existing.clan_rejoin_since,
+            hasPrevSync: Boolean(existing.last_synced_at),
+            prevLastSyncedAt: existing.last_synced_at,
+            observedClanId: p.clanId,
+            nowIso,
+          });
           await c.env.DB.prepare(
             `UPDATE members
              SET current_name = ?, nickname = CASE WHEN ? != '' THEN ? ELSE nickname END,
-                 clan_id = ?, clan_status = ?, ban_type = ?, last_synced_at = ?, updated_at = ?
+                 clan_id = ?, clan_status = ?, clan_rejoin_streak = ?, clan_rejoin_since = ?,
+                 ban_type = ?, last_synced_at = ?, updated_at = ?
              WHERE managed_clan_id = ? AND account_id = ?`
           )
             .bind(
               p.name,
               item.nickname,
               item.nickname,
-              p.clanId,
-              clanStatus,
+              transition.nextClanId,
+              transition.nextStatus,
+              transition.nextRejoinStreak,
+              transition.nextRejoinSince,
               p.banType,
               nowIso,
               nowIso,

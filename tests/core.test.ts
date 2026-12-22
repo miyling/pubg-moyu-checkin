@@ -37,7 +37,14 @@ import {
   parseNormalModeStats,
   parseRankedModeStats,
 } from '../worker/lib/seasons';
-import { ingestParsedMatch, runSyncStep, type TrackedMemberMatchRef } from '../worker/lib/sync';
+import {
+  CLAN_REJOIN_MIN_DURATION_MS,
+  CLAN_REJOIN_MIN_STREAK,
+  evaluateClanMembershipTransition,
+  ingestParsedMatch,
+  runSyncStep,
+  type TrackedMemberMatchRef,
+} from '../worker/lib/sync';
 
 describe('scoring & activity classification', () => {
   const thresholds = {
@@ -1790,6 +1797,367 @@ describe('multi-clan sync timestamp, run isolation & force refresh strategy', ()
       expect(fStep3.playersSynced).toBe(0);
       expect(fStep3.staleMembersRemaining).toBe(0);
     } finally {
+      globalThis.fetch = originalFetch;
+      close();
+    }
+  });
+});
+
+describe('clan membership leave/rejoin asymmetric debounce (10 rounds + 24h) & event naming', () => {
+  const migrationsDir = path.resolve(process.cwd(), 'migrations');
+
+  it('enforces immediate left detection and strict 10-round + 24h unbroken streak for rejoin', () => {
+    const bound = 'clan.cj';
+    const baseMs = Date.parse('2026-12-21T20:00:00.000Z');
+    const isoAt = (offsetMinutes: number) => new Date(baseMs + offsetMinutes * 60_000).toISOString();
+
+    expect(CLAN_REJOIN_MIN_STREAK).toBe(10);
+    expect(CLAN_REJOIN_MIN_DURATION_MS).toBe(24 * 60 * 60 * 1000);
+
+    // 1. Immediate in_clan -> left on empty clanId
+    const leftRes = evaluateClanMembershipTransition({
+      boundClanId: bound,
+      prevStatus: 'in_clan',
+      prevClanId: bound,
+      prevRejoinStreak: 0,
+      prevRejoinSince: null,
+      hasPrevSync: true,
+      prevLastSyncedAt: isoAt(0),
+      observedClanId: '',
+      nowIso: isoAt(70),
+    });
+    expect(leftRes).toEqual({
+      nextClanId: '',
+      nextStatus: 'left',
+      nextRejoinStreak: 0,
+      nextRejoinSince: null,
+      event: 'left_clan',
+    });
+
+    // 2. Rapid manual force-refreshes (< 10m apart) MUST NOT inflate rejoin streak
+    let state = {
+      status: leftRes.nextStatus as string,
+      clanId: leftRes.nextClanId,
+      streak: leftRes.nextRejoinStreak,
+      since: leftRes.nextRejoinSince,
+      lastSynced: isoAt(70),
+    };
+    for (let i = 0; i < 12; i++) {
+      const t = isoAt(140 + i * 2); // every 2 minutes
+      const res = evaluateClanMembershipTransition({
+        boundClanId: bound,
+        prevStatus: state.status,
+        prevClanId: state.clanId,
+        prevRejoinStreak: state.streak,
+        prevRejoinSince: state.since,
+        hasPrevSync: true,
+        prevLastSyncedAt: state.lastSynced,
+        observedClanId: bound,
+        nowIso: t,
+      });
+      expect(res.nextStatus).toBe('left');
+      expect(res.nextClanId).toBe('');
+      expect(res.event).toBeNull();
+      state = {
+        status: res.nextStatus,
+        clanId: res.nextClanId,
+        streak: res.nextRejoinStreak,
+        since: res.nextRejoinSince,
+        lastSynced: t,
+      };
+    }
+    expect(state.streak).toBe(1);
+    expect(state.since).toBe(isoAt(140));
+
+    // 3. 10 spaced rounds within 23h (< 24h) still holds left
+    for (let r = 2; r <= 10; r++) {
+      const t = isoAt(140 + r * 60); // 1h apart -> max 10h elapsed
+      const res = evaluateClanMembershipTransition({
+        boundClanId: bound,
+        prevStatus: state.status,
+        prevClanId: state.clanId,
+        prevRejoinStreak: state.streak,
+        prevRejoinSince: state.since,
+        hasPrevSync: true,
+        prevLastSyncedAt: state.lastSynced,
+        observedClanId: bound,
+        nowIso: t,
+      });
+      expect(res.nextStatus).toBe('left');
+      expect(res.event).toBeNull();
+      state = {
+        status: res.nextStatus,
+        clanId: res.nextClanId,
+        streak: res.nextRejoinStreak,
+        since: res.nextRejoinSince,
+        lastSynced: t,
+      };
+    }
+    expect(state.streak).toBe(10);
+
+    // 4. Any single empty clanId reading resets the streak and timer immediately
+    const interrupted = evaluateClanMembershipTransition({
+      boundClanId: bound,
+      prevStatus: state.status,
+      prevClanId: state.clanId,
+      prevRejoinStreak: state.streak,
+      prevRejoinSince: state.since,
+      hasPrevSync: true,
+      prevLastSyncedAt: state.lastSynced,
+      observedClanId: '',
+      nowIso: isoAt(140 + 11 * 60),
+    });
+    expect(interrupted).toEqual({
+      nextClanId: '',
+      nextStatus: 'left',
+      nextRejoinStreak: 0,
+      nextRejoinSince: null,
+      event: null,
+    });
+
+    // 5. After 9 rounds over 24h+ (streak < 10), still held; 10th round confirms rejoin!
+    state = {
+      status: 'left',
+      clanId: '',
+      streak: 0,
+      since: null,
+      lastSynced: isoAt(1000),
+    };
+    const startMin = 1200;
+    for (let r = 1; r <= 9; r++) {
+      const t = isoAt(startMin + (r - 1) * 180); // every 3 hours -> round 9 is at +24h
+      const res = evaluateClanMembershipTransition({
+        boundClanId: bound,
+        prevStatus: state.status,
+        prevClanId: state.clanId,
+        prevRejoinStreak: state.streak,
+        prevRejoinSince: state.since,
+        hasPrevSync: true,
+        prevLastSyncedAt: state.lastSynced,
+        observedClanId: bound,
+        nowIso: t,
+      });
+      expect(res.nextStatus).toBe('left');
+      expect(res.event).toBeNull();
+      state = {
+        status: res.nextStatus,
+        clanId: res.nextClanId,
+        streak: res.nextRejoinStreak,
+        since: res.nextRejoinSince,
+        lastSynced: t,
+      };
+    }
+    expect(state.streak).toBe(9);
+
+    const confirmed = evaluateClanMembershipTransition({
+      boundClanId: bound,
+      prevStatus: state.status,
+      prevClanId: state.clanId,
+      prevRejoinStreak: state.streak,
+      prevRejoinSince: state.since,
+      hasPrevSync: true,
+      prevLastSyncedAt: state.lastSynced,
+      observedClanId: bound,
+      nowIso: isoAt(startMin + 9 * 180), // 27h elapsed & 10th round
+    });
+    expect(confirmed).toEqual({
+      nextClanId: bound,
+      nextStatus: 'in_clan',
+      nextRejoinStreak: 0,
+      nextRejoinSince: null,
+      event: 'joined_clan',
+    });
+  });
+
+  it('prevents stale PUBG clanId flapping end-to-end across runSyncStep and member re-import, and includes member names in events', async () => {
+    const { db, close } = createSqliteD1(':memory:', migrationsDir);
+    const originalFetch = globalThis.fetch;
+    vi.useFakeTimers();
+    try {
+      const startTime = new Date('2026-12-21T20:00:00.000Z');
+      vi.setSystemTime(startTime);
+
+      const env: WorkerEnv = {
+        DB: db,
+        PUBG_API_KEY: 'test-pubg-key',
+        ADMIN_PASSWORD: 'pw',
+        SESSION_SECRET: '0123456789abcdef0123456789abcdef',
+        DEFAULT_SHARD: 'steam',
+      };
+      const token = await createSessionToken(env);
+      const cookie = `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`;
+      const boundClan = 'clan.cj-prod';
+
+      await db
+        .prepare(
+          `UPDATE clans
+           SET slug = 'cj', clan_id = ?, clan_name = 'Pig-PuPu', clan_tag = 'CJ'
+           WHERE id = 1`
+        )
+        .bind(boundClan)
+        .run();
+
+      const seedIso = new Date('2026-12-21T18:00:00.000Z').toISOString();
+      await db
+        .prepare(
+          `INSERT INTO members
+            (managed_clan_id, account_id, current_name, clan_id, clan_status, ban_type, first_seen_at, last_synced_at, created_at, updated_at)
+           VALUES (1, 'account.kicked1', 'Maplefrogfrog', ?, 'in_clan', 'Innocent', ?, ?, ?, ?)`
+        )
+        .bind(boundClan, seedIso, seedIso, seedIso, seedIso)
+        .run();
+
+      let mockClanId = '';
+      let mockBanType = 'Innocent';
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: RequestInfo | URL) => {
+          const url = String(input);
+          if (url.includes('/players?')) {
+            return new Response(
+              JSON.stringify({
+                data: [
+                  {
+                    id: 'account.kicked1',
+                    attributes: {
+                      name: 'Maplefrogfrog',
+                      clanId: mockClanId,
+                      banType: mockBanType,
+                    },
+                    relationships: { matches: { data: [] } },
+                  },
+                ],
+              }),
+              {
+                status: 200,
+                headers: {
+                  'x-ratelimit-limit': '10',
+                  'x-ratelimit-remaining': '9',
+                  'x-ratelimit-reset': String(Math.floor(Date.now() / 1000) + 60),
+                },
+              }
+            );
+          }
+          return new Response(null, { status: 404 });
+        })
+      );
+
+      const getMemberRow = () =>
+        db
+          .prepare(
+            `SELECT clan_id, clan_status, clan_rejoin_streak, clan_rejoin_since
+             FROM members WHERE managed_clan_id = 1 AND account_id = 'account.kicked1'`
+          )
+          .first<{
+            clan_id: string;
+            clan_status: string;
+            clan_rejoin_streak: number;
+            clan_rejoin_since: string | null;
+          }>();
+
+      // Step 1: First empty clanId + ban -> immediate left_clan & banned events WITH player name
+      mockClanId = '';
+      mockBanType = 'PermanentBan';
+      await runSyncStep(db, env, 'cron', { skipClanRefresh: true });
+
+      expect(await getMemberRow()).toMatchObject({
+        clan_id: '',
+        clan_status: 'left',
+        clan_rejoin_streak: 0,
+        clan_rejoin_since: null,
+      });
+
+      const eventsAfterKick = (
+        await db
+          .prepare('SELECT event_type, title, detail FROM clan_events WHERE managed_clan_id = 1 ORDER BY id ASC')
+          .all<{ event_type: string; title: string; detail: string }>()
+      ).results ?? [];
+      expect(eventsAfterKick).toEqual([
+        {
+          event_type: 'left_clan',
+          title: 'Maplefrogfrog 已退出 CJ 战队',
+          detail: 'Maplefrogfrog 当前 clanId 已为空，已不在本战队',
+        },
+        {
+          event_type: 'banned',
+          title: 'Maplefrogfrog 触发封禁状态 (PermanentBan)',
+          detail: 'Maplefrogfrog · banType: Innocent → PermanentBan',
+        },
+      ]);
+
+      // Step 2: 6 consecutive stale rounds returning old boundClan (simulating real PUBG 6h sticky cache)
+      mockClanId = boundClan;
+      for (let i = 1; i <= 6; i++) {
+        vi.advanceTimersByTime(70 * 60 * 1000);
+        await runSyncStep(db, env, 'cron', { skipClanRefresh: true });
+      }
+      expect(await getMemberRow()).toMatchObject({
+        clan_id: '',
+        clan_status: 'left',
+        clan_rejoin_streak: 6,
+      });
+
+      // Re-importing the same member via /api/admin/members/import while PUBG returns stale clanId MUST NOT bypass debounce
+      vi.advanceTimersByTime(5 * 60 * 1000); // within 10m cooldown
+      const importRes = await app.fetch(
+        new Request('http://localhost/api/admin/members/import?clan=cj', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Cookie: cookie,
+          },
+          body: JSON.stringify({ names: ['Maplefrogfrog'] }),
+        }),
+        env
+      );
+      expect(importRes.status).toBe(200);
+      expect(await getMemberRow()).toMatchObject({
+        clan_id: '',
+        clan_status: 'left',
+        clan_rejoin_streak: 6,
+      });
+
+      // Step 3: 1 empty clanId reading resets the rejoin streak back to 0 without duplicating left_clan
+      mockClanId = '';
+      vi.advanceTimersByTime(70 * 60 * 1000);
+      await runSyncStep(db, env, 'cron', { skipClanRefresh: true });
+      expect(await getMemberRow()).toMatchObject({
+        clan_id: '',
+        clan_status: 'left',
+        clan_rejoin_streak: 0,
+        clan_rejoin_since: null,
+      });
+
+      // Step 4: Genuine rejoin -> 10 uninterrupted rounds spanning >= 24h (3h each)
+      mockClanId = boundClan;
+      for (let r = 1; r <= 9; r++) {
+        vi.advanceTimersByTime(3 * 60 * 60 * 1000);
+        await runSyncStep(db, env, 'cron', { skipClanRefresh: true });
+        expect((await getMemberRow())?.clan_status).toBe('left');
+      }
+
+      vi.advanceTimersByTime(3 * 60 * 60 * 1000); // 10th round, 27h since streak start
+      await runSyncStep(db, env, 'cron', { skipClanRefresh: true });
+      expect(await getMemberRow()).toEqual({
+        clan_id: boundClan,
+        clan_status: 'in_clan',
+        clan_rejoin_streak: 0,
+        clan_rejoin_since: null,
+      });
+
+      const finalEvents = (
+        await db
+          .prepare('SELECT event_type, title, detail FROM clan_events WHERE managed_clan_id = 1 ORDER BY id ASC')
+          .all<{ event_type: string; title: string; detail: string }>()
+      ).results ?? [];
+      expect(finalEvents).toHaveLength(3);
+      expect(finalEvents[2]).toEqual({
+        event_type: 'joined_clan',
+        title: 'Maplefrogfrog 重新加入 CJ 战队',
+        detail: `Maplefrogfrog 已连续确认归属本战队 (${boundClan})`,
+      });
+    } finally {
+      vi.useRealTimers();
       globalThis.fetch = originalFetch;
       close();
     }

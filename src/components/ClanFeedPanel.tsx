@@ -176,6 +176,11 @@ export function ClanFeedPanel({ events, onSelectMember }: ClanFeedPanelProps) {
             const st = EVENT_STYLE[ev.eventType] ?? EVENT_STYLE.renamed;
             const mapLabel = typeof ev.meta.mapLabel === 'string' ? ev.meta.mapLabel : '';
             const clickable = Boolean(ev.accountId);
+            const primaryActor = ev.accountId && ev.actorNames.length > 0 ? ev.actorNames[0] : '';
+            const showFallbackActor =
+              Boolean(primaryActor) &&
+              !ev.title.includes(primaryActor) &&
+              !ev.detail.includes(primaryActor);
 
             return (
               <div
@@ -194,6 +199,11 @@ export function ClanFeedPanel({ events, onSelectMember }: ClanFeedPanelProps) {
                       <Chip size="sm" variant="soft" color={st.chipColor}>
                         {st.label}
                       </Chip>
+                      {showFallbackActor && (
+                        <span className="font-mono-num rounded-md border border-slate-900/10 bg-slate-900/[0.05] px-1.5 py-0.5 text-xs font-semibold text-slate-900 dark:border-white/12 dark:bg-white/[0.08] dark:text-slate-100">
+                          {primaryActor}
+                        </span>
+                      )}
                       {mapLabel && (
                         <span
                           className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${getMapBadgeClass(mapLabel)}`}

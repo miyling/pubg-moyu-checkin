@@ -27,9 +27,31 @@ interface MemberSyncRow {
   previous_names: string;
   clan_id: string;
   clan_status: string;
+  clan_rejoin_streak: number;
+  clan_rejoin_since: string | null;
   ban_type: string;
   last_match_at: string | null;
   last_synced_at: string | null;
+}
+
+export interface ClanMembershipTransitionInput {
+  boundClanId: string;
+  prevStatus: string;
+  prevClanId: string;
+  prevRejoinStreak: number;
+  prevRejoinSince: string | null;
+  hasPrevSync: boolean;
+  prevLastSyncedAt?: string | null;
+  observedClanId: string;
+  nowIso: string;
+}
+
+export interface ClanMembershipTransitionResult {
+  nextClanId: string;
+  nextStatus: 'in_clan' | 'left' | 'unknown';
+  nextRejoinStreak: number;
+  nextRejoinSince: string | null;
+  event: 'left_clan' | 'joined_clan' | null;
 }
 
 export interface TrackedMemberMatchRef {
@@ -45,6 +67,106 @@ const MAX_MATCHES_PER_STEP = 6; // /matches is NOT rate-limited; 6 keeps CF Free
 const MATCH_CONCURRENCY = 3;
 const PLAYER_REFRESH_COOLDOWN_MS = 10 * 60 * 1000; // 10 minutes
 const CLAN_REFRESH_COOLDOWN_MS = 30 * 60 * 1000; // 30 minutes
+export const CLAN_REJOIN_MIN_STREAK = 10; // Require 10 distinct consecutive in-clan observations
+export const CLAN_REJOIN_MIN_DURATION_MS = 24 * 60 * 60 * 1000; // Require >= 24h unbroken streak before confirming rejoin
+
+/**
+ * Evaluate per-member clan membership transitions with asymmetric debounce:
+ * - in_clan -> left triggers immediately (still-in-clan members do not spuriously return empty clanId).
+ * - left -> in_clan requires an unbroken streak of >= 10 distinct rounds (spaced >= 10m apart)
+ *   spanning >= 24 hours, shielding against PUBG /players stale read-replica clanId cache flapping.
+ */
+export function evaluateClanMembershipTransition(
+  input: ClanMembershipTransitionInput
+): ClanMembershipTransitionResult {
+  const {
+    boundClanId,
+    prevStatus,
+    prevClanId,
+    prevRejoinStreak,
+    prevRejoinSince,
+    hasPrevSync,
+    prevLastSyncedAt,
+    observedClanId,
+    nowIso,
+  } = input;
+
+  if (!boundClanId) {
+    return {
+      nextClanId: observedClanId,
+      nextStatus: observedClanId ? 'in_clan' : 'unknown',
+      nextRejoinStreak: 0,
+      nextRejoinSince: null,
+      event: null,
+    };
+  }
+
+  if (!hasPrevSync) {
+    return {
+      nextClanId: observedClanId,
+      nextStatus: observedClanId === boundClanId ? 'in_clan' : 'left',
+      nextRejoinStreak: 0,
+      nextRejoinSince: null,
+      event: null,
+    };
+  }
+
+  if (observedClanId !== boundClanId) {
+    return {
+      nextClanId: observedClanId,
+      nextStatus: 'left',
+      nextRejoinStreak: 0,
+      nextRejoinSince: null,
+      event: prevStatus === 'in_clan' ? 'left_clan' : null,
+    };
+  }
+
+  if (prevStatus === 'left') {
+    const cleanPrevStreak = Math.max(0, Math.floor(prevRejoinStreak || 0));
+    const nowMs = Date.parse(nowIso);
+    const prevSyncMs = prevLastSyncedAt ? Date.parse(prevLastSyncedAt) : NaN;
+    const withinCooldown =
+      cleanPrevStreak > 0 &&
+      Number.isFinite(nowMs) &&
+      Number.isFinite(prevSyncMs) &&
+      nowMs - prevSyncMs < PLAYER_REFRESH_COOLDOWN_MS;
+
+    const nextStreak = withinCooldown ? cleanPrevStreak : cleanPrevStreak + 1;
+    const nextSince = cleanPrevStreak > 0 && prevRejoinSince ? prevRejoinSince : nowIso;
+    const sinceMs = Date.parse(nextSince);
+    const elapsedMs =
+      Number.isFinite(sinceMs) && Number.isFinite(nowMs) ? Math.max(0, nowMs - sinceMs) : 0;
+
+    if (
+      nextStreak >= CLAN_REJOIN_MIN_STREAK &&
+      elapsedMs >= CLAN_REJOIN_MIN_DURATION_MS
+    ) {
+      return {
+        nextClanId: boundClanId,
+        nextStatus: 'in_clan',
+        nextRejoinStreak: 0,
+        nextRejoinSince: null,
+        event: 'joined_clan',
+      };
+    }
+
+    return {
+      nextClanId: prevClanId === boundClanId ? '' : prevClanId,
+      nextStatus: 'left',
+      nextRejoinStreak: nextStreak,
+      nextRejoinSince: nextSince,
+      event: null,
+    };
+  }
+
+  return {
+    nextClanId: boundClanId,
+    nextStatus: 'in_clan',
+    nextRejoinStreak: 0,
+    nextRejoinSince: null,
+    event: null,
+  };
+}
 
 function safeJsonArray<T = string>(raw: string | null | undefined): T[] {
   if (!raw) return [];
@@ -724,7 +846,8 @@ export async function runSyncStep(
           await db
             .prepare(
               `SELECT m.managed_clan_id, m.account_id, m.current_name, m.previous_names,
-                      m.clan_id, m.clan_status, m.ban_type, m.last_match_at, m.last_synced_at
+                      m.clan_id, m.clan_status, m.clan_rejoin_streak, m.clan_rejoin_since,
+                      m.ban_type, m.last_match_at, m.last_synced_at
                FROM members m
                INNER JOIN clans c ON c.id = m.managed_clan_id
                WHERE c.shard = ? AND m.account_id IN (${placeholders})`
@@ -796,46 +919,49 @@ export async function runSyncStep(
                   if (added) eventsCreated++;
                 }
 
-                const nextClanStatus = boundClan
-                  ? p.clanId === boundClan
-                    ? 'in_clan'
-                    : 'left'
-                  : p.clanId
-                    ? 'in_clan'
-                    : 'unknown';
+                const memberName = p.name || prev.current_name || p.accountId;
+                const transition = evaluateClanMembershipTransition({
+                  boundClanId: boundClan,
+                  prevStatus: prev.clan_status,
+                  prevClanId: prev.clan_id,
+                  prevRejoinStreak: prev.clan_rejoin_streak,
+                  prevRejoinSince: prev.clan_rejoin_since,
+                  hasPrevSync: Boolean(prev.last_synced_at),
+                  prevLastSyncedAt: prev.last_synced_at,
+                  observedClanId: p.clanId,
+                  nowIso,
+                });
 
-                if (boundClan && prev.last_synced_at) {
-                  if (prev.clan_status === 'in_clan' && nextClanStatus === 'left') {
-                    const added = await insertClanEvent(db, {
-                      managedClanId: prev.managed_clan_id,
-                      dedupeKey: `left-${p.accountId}-${p.clanId || 'none'}-${nowIso.slice(0, 10)}`,
-                      eventType: 'left_clan',
-                      severity: 'critical',
-                      accountId: p.accountId,
-                      actorNames: [p.name],
-                      title: `检测到成员已退出${clanTag ? ` ${clanTag} ` : '本'}战队`,
-                      detail: p.clanId
-                        ? `原战队 ${boundClan} → 当前已加入其他战队 (${p.clanId})`
-                        : `成员当前 clanId 已为空`,
-                      meta: { oldClanId: prev.clan_id, newClanId: p.clanId },
-                      occurredAt: nowIso,
-                    });
-                    if (added) eventsCreated++;
-                  } else if (prev.clan_status === 'left' && nextClanStatus === 'in_clan') {
-                    const added = await insertClanEvent(db, {
-                      managedClanId: prev.managed_clan_id,
-                      dedupeKey: `joined-${p.accountId}-${boundClan}-${nowIso.slice(0, 10)}`,
-                      eventType: 'joined_clan',
-                      severity: 'info',
-                      accountId: p.accountId,
-                      actorNames: [p.name],
-                      title: `成员重新加入${clanTag ? ` ${clanTag} ` : '本'}战队`,
-                      detail: `${p.name} 当前已归属本战队 (${boundClan})`,
-                      meta: { clanId: p.clanId },
-                      occurredAt: nowIso,
-                    });
-                    if (added) eventsCreated++;
-                  }
+                if (transition.event === 'left_clan') {
+                  const added = await insertClanEvent(db, {
+                    managedClanId: prev.managed_clan_id,
+                    dedupeKey: `left-${p.accountId}-${p.clanId || 'none'}-${nowIso.slice(0, 10)}`,
+                    eventType: 'left_clan',
+                    severity: 'critical',
+                    accountId: p.accountId,
+                    actorNames: [memberName],
+                    title: `${memberName} 已退出${clanTag ? ` ${clanTag} ` : '本'}战队`,
+                    detail: p.clanId
+                      ? `${memberName} 已离开原战队 (${boundClan})，当前已加入其他战队 (${p.clanId})`
+                      : `${memberName} 当前 clanId 已为空，已不在本战队`,
+                    meta: { oldClanId: prev.clan_id, newClanId: p.clanId },
+                    occurredAt: nowIso,
+                  });
+                  if (added) eventsCreated++;
+                } else if (transition.event === 'joined_clan') {
+                  const added = await insertClanEvent(db, {
+                    managedClanId: prev.managed_clan_id,
+                    dedupeKey: `joined-${p.accountId}-${boundClan}-${nowIso.slice(0, 10)}`,
+                    eventType: 'joined_clan',
+                    severity: 'info',
+                    accountId: p.accountId,
+                    actorNames: [memberName],
+                    title: `${memberName} 重新加入${clanTag ? ` ${clanTag} ` : '本'}战队`,
+                    detail: `${memberName} 已连续确认归属本战队 (${boundClan})`,
+                    meta: { clanId: p.clanId },
+                    occurredAt: nowIso,
+                  });
+                  if (added) eventsCreated++;
                 }
 
                 if (prev.last_synced_at && prev.ban_type !== p.banType) {
@@ -846,9 +972,11 @@ export async function runSyncStep(
                     eventType: isBanned ? 'banned' : 'unbanned',
                     severity: isBanned ? 'critical' : 'info',
                     accountId: p.accountId,
-                    actorNames: [p.name],
-                    title: isBanned ? `账号触发封禁状态 (${p.banType})` : `账号封禁状态已解除`,
-                    detail: `banType: ${prev.ban_type} → ${p.banType}`,
+                    actorNames: [memberName],
+                    title: isBanned
+                      ? `${memberName} 触发封禁状态 (${p.banType})`
+                      : `${memberName} 封禁状态已解除`,
+                    detail: `${memberName} · banType: ${prev.ban_type} → ${p.banType}`,
                     meta: { oldBanType: prev.ban_type, newBanType: p.banType },
                     occurredAt: nowIso,
                   });
@@ -858,7 +986,8 @@ export async function runSyncStep(
                 await db
                   .prepare(
                     `UPDATE members
-                     SET current_name = ?, previous_names = ?, clan_id = ?, clan_status = ?, ban_type = ?,
+                     SET current_name = ?, previous_names = ?, clan_id = ?, clan_status = ?,
+                         clan_rejoin_streak = ?, clan_rejoin_since = ?, ban_type = ?,
                          last_match_id = COALESCE(?, last_match_id),
                          last_synced_at = ?, last_sync_error = NULL, updated_at = ?
                      WHERE managed_clan_id = ? AND account_id = ?`
@@ -866,8 +995,10 @@ export async function runSyncStep(
                   .bind(
                     p.name || prev.current_name,
                     JSON.stringify(nextPrevNames),
-                    p.clanId,
-                    nextClanStatus,
+                    transition.nextClanId,
+                    transition.nextStatus,
+                    transition.nextRejoinStreak,
+                    transition.nextRejoinSince,
                     p.banType,
                     p.matchIds[0] ?? null,
                     nowIso,
