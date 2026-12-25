@@ -45,6 +45,7 @@ import {
   parseRankedModeStats,
 } from '../worker/lib/seasons';
 import {
+  CLAN_JOIN_GRACE_MS,
   CLAN_REJOIN_MIN_DURATION_MS,
   CLAN_REJOIN_MIN_STREAK,
   evaluateClanMembershipTransition,
@@ -1836,6 +1837,7 @@ describe('clan membership leave/rejoin asymmetric debounce (10 rounds + 24h) & e
     expect(leftRes).toEqual({
       nextClanId: '',
       nextStatus: 'left',
+      nextClanJoinedAt: null,
       nextRejoinStreak: 0,
       nextRejoinSince: null,
       event: 'left_clan',
@@ -1917,6 +1919,7 @@ describe('clan membership leave/rejoin asymmetric debounce (10 rounds + 24h) & e
     expect(interrupted).toEqual({
       nextClanId: '',
       nextStatus: 'left',
+      nextClanJoinedAt: null,
       nextRejoinStreak: 0,
       nextRejoinSince: null,
       event: null,
@@ -1956,6 +1959,7 @@ describe('clan membership leave/rejoin asymmetric debounce (10 rounds + 24h) & e
     }
     expect(state.streak).toBe(9);
 
+    const confirmedAt = isoAt(startMin + 9 * 180); // 27h elapsed & 10th round
     const confirmed = evaluateClanMembershipTransition({
       boundClanId: bound,
       prevStatus: state.status,
@@ -1965,14 +1969,158 @@ describe('clan membership leave/rejoin asymmetric debounce (10 rounds + 24h) & e
       hasPrevSync: true,
       prevLastSyncedAt: state.lastSynced,
       observedClanId: bound,
-      nowIso: isoAt(startMin + 9 * 180), // 27h elapsed & 10th round
+      nowIso: confirmedAt,
     });
     expect(confirmed).toEqual({
       nextClanId: bound,
       nextStatus: 'in_clan',
+      nextClanJoinedAt: confirmedAt,
       nextRejoinStreak: 0,
       nextRejoinSince: null,
       event: 'joined_clan',
+    });
+  });
+
+  it('protects newly joined and early-imported members during 36h join-convergence grace window', () => {
+    const bound = 'clan.cj';
+    const baseMs = Date.parse('2026-12-24T15:00:00.000Z');
+    const isoAtHours = (h: number) => new Date(baseMs + h * 60 * 60 * 1000).toISOString();
+
+    expect(CLAN_JOIN_GRACE_MS).toBe(36 * 60 * 60 * 1000);
+
+    // 1. Newly joined in_clan member shielded against stale '' and stale old clanId within 36h
+    expect(
+      evaluateClanMembershipTransition({
+        boundClanId: bound,
+        prevStatus: 'in_clan',
+        prevClanId: bound,
+        prevRejoinStreak: 0,
+        prevRejoinSince: null,
+        hasPrevSync: true,
+        prevLastSyncedAt: isoAtHours(0),
+        firstSeenAt: isoAtHours(0),
+        clanJoinedAt: isoAtHours(0),
+        observedClanId: '',
+        nowIso: isoAtHours(1),
+      })
+    ).toEqual({
+      nextClanId: bound,
+      nextStatus: 'in_clan',
+      nextClanJoinedAt: isoAtHours(0),
+      nextRejoinStreak: 0,
+      nextRejoinSince: null,
+      event: null,
+    });
+
+    // At 36h exact, grace expires -> genuine empty clanId triggers immediate left_clan
+    expect(
+      evaluateClanMembershipTransition({
+        boundClanId: bound,
+        prevStatus: 'in_clan',
+        prevClanId: bound,
+        prevRejoinStreak: 0,
+        prevRejoinSince: null,
+        hasPrevSync: true,
+        prevLastSyncedAt: isoAtHours(35),
+        firstSeenAt: isoAtHours(0),
+        clanJoinedAt: isoAtHours(0),
+        observedClanId: '',
+        nowIso: isoAtHours(36),
+      })
+    ).toEqual({
+      nextClanId: '',
+      nextStatus: 'left',
+      nextClanJoinedAt: null,
+      nextRejoinStreak: 0,
+      nextRejoinSince: null,
+      event: 'left_clan',
+    });
+
+    // 2. Early-imported unknown member: first boundClanId hit at +24h stamps clanJoinedAt=+24h,
+    // so stale '' at +40h (>36h after firstSeenAt, but only +16h after clanJoinedAt) is STILL protected!
+    const promoted = evaluateClanMembershipTransition({
+      boundClanId: bound,
+      prevStatus: 'unknown',
+      prevClanId: '',
+      prevRejoinStreak: 0,
+      prevRejoinSince: null,
+      hasPrevSync: true,
+      prevLastSyncedAt: isoAtHours(23),
+      firstSeenAt: isoAtHours(0),
+      clanJoinedAt: null,
+      observedClanId: bound,
+      nowIso: isoAtHours(24),
+    });
+    expect(promoted).toEqual({
+      nextClanId: bound,
+      nextStatus: 'in_clan',
+      nextClanJoinedAt: isoAtHours(24),
+      nextRejoinStreak: 0,
+      nextRejoinSince: null,
+      event: null,
+    });
+
+    expect(
+      evaluateClanMembershipTransition({
+        boundClanId: bound,
+        prevStatus: promoted.nextStatus,
+        prevClanId: promoted.nextClanId,
+        prevRejoinStreak: 0,
+        prevRejoinSince: null,
+        hasPrevSync: true,
+        prevLastSyncedAt: isoAtHours(39),
+        firstSeenAt: isoAtHours(0),
+        clanJoinedAt: promoted.nextClanJoinedAt,
+        observedClanId: '',
+        nowIso: isoAtHours(40),
+      })
+    ).toEqual({
+      nextClanId: bound,
+      nextStatus: 'in_clan',
+      nextClanJoinedAt: isoAtHours(24),
+      nextRejoinStreak: 0,
+      nextRejoinSince: null,
+      event: null,
+    });
+
+    // 3. Unknown member who never confirms boundClanId stays unknown before 36h and becomes left at 36h (no event)
+    expect(
+      evaluateClanMembershipTransition({
+        boundClanId: bound,
+        prevStatus: 'unknown',
+        prevClanId: '',
+        prevRejoinStreak: 0,
+        prevRejoinSince: null,
+        hasPrevSync: true,
+        prevLastSyncedAt: isoAtHours(34),
+        firstSeenAt: isoAtHours(0),
+        clanJoinedAt: null,
+        observedClanId: '',
+        nowIso: isoAtHours(35),
+      }).nextStatus
+    ).toBe('unknown');
+
+    expect(
+      evaluateClanMembershipTransition({
+        boundClanId: bound,
+        prevStatus: 'unknown',
+        prevClanId: '',
+        prevRejoinStreak: 0,
+        prevRejoinSince: null,
+        hasPrevSync: true,
+        prevLastSyncedAt: isoAtHours(35),
+        firstSeenAt: isoAtHours(0),
+        clanJoinedAt: null,
+        observedClanId: '',
+        nowIso: isoAtHours(36),
+      })
+    ).toEqual({
+      nextClanId: '',
+      nextStatus: 'left',
+      nextClanJoinedAt: null,
+      nextRejoinStreak: 0,
+      nextRejoinSince: null,
+      event: null,
     });
   });
 
@@ -2004,14 +2152,15 @@ describe('clan membership leave/rejoin asymmetric debounce (10 rounds + 24h) & e
         .bind(boundClan)
         .run();
 
-      const seedIso = new Date('2026-12-21T18:00:00.000Z').toISOString();
+      const establishedSinceIso = new Date('2026-12-19T18:00:00.000Z').toISOString();
+      const lastSyncedIso = new Date('2026-12-21T18:00:00.000Z').toISOString();
       await db
         .prepare(
           `INSERT INTO members
-            (managed_clan_id, account_id, current_name, clan_id, clan_status, ban_type, first_seen_at, last_synced_at, created_at, updated_at)
-           VALUES (1, 'account.kicked1', 'Maplefrogfrog', ?, 'in_clan', 'Innocent', ?, ?, ?, ?)`
+            (managed_clan_id, account_id, current_name, clan_id, clan_status, clan_joined_at, ban_type, first_seen_at, last_synced_at, created_at, updated_at)
+           VALUES (1, 'account.kicked1', 'Maplefrogfrog', ?, 'in_clan', ?, 'Innocent', ?, ?, ?, ?)`
         )
-        .bind(boundClan, seedIso, seedIso, seedIso, seedIso)
+        .bind(boundClan, establishedSinceIso, establishedSinceIso, lastSyncedIso, establishedSinceIso, lastSyncedIso)
         .run();
 
       let mockClanId = '';
@@ -2163,6 +2312,253 @@ describe('clan membership leave/rejoin asymmetric debounce (10 rounds + 24h) & e
         title: 'Maplefrogfrog 重新加入 CJ 战队',
         detail: `Maplefrogfrog 已连续确认归属本战队 (${boundClan})`,
       });
+    } finally {
+      vi.useRealTimers();
+      globalThis.fetch = originalFetch;
+      close();
+    }
+  });
+
+  it('shields newly imported and adopted members (ZeeruiFU post-join stale cache) without breaking established leave detection', async () => {
+    const { db, close } = createSqliteD1(':memory:', migrationsDir);
+    const originalFetch = globalThis.fetch;
+    vi.useFakeTimers();
+    try {
+      const startTime = new Date('2026-12-24T14:58:00.000Z');
+      vi.setSystemTime(startTime);
+
+      const env: WorkerEnv = {
+        DB: db,
+        PUBG_API_KEY: 'test-pubg-key',
+        ADMIN_PASSWORD: 'pw',
+        SESSION_SECRET: '0123456789abcdef0123456789abcdef',
+        DEFAULT_SHARD: 'steam',
+      };
+      const token = await createSessionToken(env);
+      const cookie = `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`;
+      const boundClan = 'clan.cj-prod';
+
+      await db
+        .prepare(
+          `UPDATE clans
+           SET slug = 'cj', clan_id = ?, clan_name = 'Pig-PuPu', clan_tag = 'CJ'
+           WHERE id = 1`
+        )
+        .bind(boundClan)
+        .run();
+
+      const liveClanById: Record<string, string> = {
+        'account.zeerui': boundClan, // Fresh replica on import
+        'account.stale_import': '', // Stale empty replica on import
+        'account.wrong_guy': '', // Truly not a member
+        'account.adopted': '', // Stale empty replica right after adopt
+      };
+      const idByName: Record<string, string> = {
+        ZeeruiFU: 'account.zeerui',
+        StaleImportNewbie: 'account.stale_import',
+        WrongGuy: 'account.wrong_guy',
+        AdoptedPeer: 'account.adopted',
+      };
+      const nameById: Record<string, string> = Object.fromEntries(
+        Object.entries(idByName).map(([n, id]) => [id, n])
+      );
+
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: RequestInfo | URL) => {
+          const url = String(input);
+          if (url.includes('/players?filter%5BplayerNames%5D=')) {
+            const raw = decodeURIComponent(url.split('filter%5BplayerNames%5D=')[1] ?? '');
+            const names = raw.split(',').filter(Boolean);
+            return new Response(
+              JSON.stringify({
+                data: names
+                  .filter((n) => Boolean(idByName[n]))
+                  .map((name) => {
+                    const id = idByName[name];
+                    return {
+                      id,
+                      attributes: { name, clanId: liveClanById[id] ?? '', banType: 'Innocent' },
+                      relationships: { matches: { data: [] } },
+                    };
+                  }),
+              }),
+              {
+                status: 200,
+                headers: {
+                  'x-ratelimit-limit': '10',
+                  'x-ratelimit-remaining': '9',
+                  'x-ratelimit-reset': String(Math.floor(Date.now() / 1000) + 60),
+                },
+              }
+            );
+          }
+          if (url.includes('/players?filter%5BplayerIds%5D=')) {
+            const raw = decodeURIComponent(url.split('filter%5BplayerIds%5D=')[1] ?? '');
+            const ids = raw.split(',').filter(Boolean);
+            return new Response(
+              JSON.stringify({
+                data: ids
+                  .filter((id) => Boolean(nameById[id]))
+                  .map((id) => ({
+                    id,
+                    attributes: {
+                      name: nameById[id],
+                      clanId: liveClanById[id] ?? '',
+                      banType: 'Innocent',
+                    },
+                    relationships: { matches: { data: [] } },
+                  })),
+              }),
+              {
+                status: 200,
+                headers: {
+                  'x-ratelimit-limit': '10',
+                  'x-ratelimit-remaining': '9',
+                  'x-ratelimit-reset': String(Math.floor(Date.now() / 1000) + 60),
+                },
+              }
+            );
+          }
+          return new Response(null, { status: 404 });
+        })
+      );
+
+      const getStatus = (accountId: string) =>
+        db
+          .prepare(
+            'SELECT clan_id, clan_status, clan_rejoin_streak FROM members WHERE managed_clan_id = 1 AND account_id = ?'
+          )
+          .bind(accountId)
+          .first<{ clan_id: string; clan_status: string; clan_rejoin_streak: number }>();
+
+      // 1. Import 3 newly joined/candidate members at t=0
+      const impRes = await app.fetch(
+        new Request('http://localhost/api/admin/members/import?clan=cj', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: cookie },
+          body: JSON.stringify({ names: ['ZeeruiFU', 'StaleImportNewbie', 'WrongGuy'] }),
+        }),
+        env
+      );
+      expect(impRes.status).toBe(200);
+
+      // ZeeruiFU hit fresh replica -> in_clan; StaleImportNewbie & WrongGuy hit empty -> unknown (NOT left!)
+      expect(await getStatus('account.zeerui')).toMatchObject({
+        clan_id: boundClan,
+        clan_status: 'in_clan',
+      });
+      expect(await getStatus('account.stale_import')).toMatchObject({
+        clan_status: 'unknown',
+      });
+      expect(await getStatus('account.wrong_guy')).toMatchObject({
+        clan_status: 'unknown',
+      });
+
+      // 2. Adopt discovered teammate who was already detected in boundClan, even if immediate sync hits stale ''
+      await db
+        .prepare(
+          `INSERT INTO discovered_teammates
+            (managed_clan_id, account_id, last_name, matches_with_clan, last_played_at, detected_clan_id, checked_at)
+           VALUES (1, 'account.adopted', 'AdoptedPeer', 5, ?, ?, ?)`
+        )
+        .bind(startTime.toISOString(), boundClan, startTime.toISOString())
+        .run();
+
+      const adoptRes = await app.fetch(
+        new Request('http://localhost/api/admin/discovered/account.adopted/adopt?clan=cj', {
+          method: 'POST',
+          headers: { Cookie: cookie },
+        }),
+        env
+      );
+      expect(adoptRes.status).toBe(200);
+      expect(await getStatus('account.adopted')).toMatchObject({
+        clan_id: boundClan,
+        clan_status: 'in_clan',
+      });
+
+      // 3. t=+1h..+18h: PUBG stale cache hits ZeeruiFU with '' (and even sticky '' for 6h),
+      // while StaleImportNewbie hits fresh boundClan at t=+2h then stale '' again at t=+3h
+      liveClanById['account.zeerui'] = '';
+      vi.advanceTimersByTime(60 * 60 * 1000); // +1h
+      await runSyncStep(db, env, 'cron', { skipClanRefresh: true });
+      expect(await getStatus('account.zeerui')).toMatchObject({
+        clan_id: boundClan,
+        clan_status: 'in_clan',
+        clan_rejoin_streak: 0,
+      });
+
+      // StaleImportNewbie now hits fresh replica at +2h -> immediately promotes unknown -> in_clan!
+      liveClanById['account.stale_import'] = boundClan;
+      vi.advanceTimersByTime(60 * 60 * 1000); // +2h
+      await runSyncStep(db, env, 'cron', { skipClanRefresh: true });
+      expect(await getStatus('account.stale_import')).toMatchObject({
+        clan_id: boundClan,
+        clan_status: 'in_clan',
+      });
+
+      // At +3h..+18h, both ZeeruiFU and StaleImportNewbie hit stale '' / old clanId -> BOTH stay in_clan!
+      liveClanById['account.zeerui'] = 'clan.previous-old';
+      liveClanById['account.stale_import'] = '';
+      for (const deltaHours of [1, 5, 10]) {
+        vi.advanceTimersByTime(deltaHours * 60 * 60 * 1000);
+        await runSyncStep(db, env, 'cron', { skipClanRefresh: true });
+        expect(await getStatus('account.zeerui')).toMatchObject({
+          clan_id: boundClan,
+          clan_status: 'in_clan',
+        });
+        expect(await getStatus('account.stale_import')).toMatchObject({
+          clan_id: boundClan,
+          clan_status: 'in_clan',
+        });
+      }
+
+      // Zero false left_clan or joined_clan events during join convergence!
+      const eventsDuringGrace = (
+        await db
+          .prepare('SELECT event_type, title FROM clan_events WHERE managed_clan_id = 1')
+          .all<{ event_type: string; title: string }>()
+      ).results ?? [];
+      expect(eventsDuringGrace).toEqual([]);
+
+      // 4. After 36h grace elapses (+37h total):
+      // - ZeeruiFU & StaleImportNewbie & AdoptedPeer converged to boundClan -> stay in_clan
+      // - WrongGuy never confirmed boundClan -> transitions unknown -> left (NO left_clan event!)
+      liveClanById['account.zeerui'] = boundClan;
+      liveClanById['account.stale_import'] = boundClan;
+      liveClanById['account.adopted'] = boundClan;
+      vi.advanceTimersByTime(19 * 60 * 60 * 1000); // total +37h
+      await runSyncStep(db, env, 'cron', { skipClanRefresh: true });
+
+      expect(await getStatus('account.zeerui')).toMatchObject({ clan_status: 'in_clan' });
+      expect(await getStatus('account.stale_import')).toMatchObject({ clan_status: 'in_clan' });
+      expect(await getStatus('account.wrong_guy')).toMatchObject({ clan_status: 'left' });
+
+      const eventsAfterWrongGuy = (
+        await db
+          .prepare('SELECT event_type, title FROM clan_events WHERE managed_clan_id = 1')
+          .all<{ event_type: string; title: string }>()
+      ).results ?? [];
+      expect(eventsAfterWrongGuy).toEqual([]);
+
+      // 5. Once past grace (+40h), a real leave by ZeeruiFU triggers immediate left_clan!
+      liveClanById['account.zeerui'] = '';
+      vi.advanceTimersByTime(3 * 60 * 60 * 1000); // total +40h
+      await runSyncStep(db, env, 'cron', { skipClanRefresh: true });
+
+      expect(await getStatus('account.zeerui')).toMatchObject({
+        clan_id: '',
+        clan_status: 'left',
+      });
+      const eventsAfterRealLeave = (
+        await db
+          .prepare('SELECT event_type, title FROM clan_events WHERE managed_clan_id = 1')
+          .all<{ event_type: string; title: string }>()
+      ).results ?? [];
+      expect(eventsAfterRealLeave).toEqual([
+        { event_type: 'left_clan', title: 'ZeeruiFU 已退出 CJ 战队' },
+      ]);
     } finally {
       vi.useRealTimers();
       globalThis.fetch = originalFetch;

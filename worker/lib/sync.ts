@@ -27,9 +27,11 @@ interface MemberSyncRow {
   previous_names: string;
   clan_id: string;
   clan_status: string;
+  clan_joined_at: string | null;
   clan_rejoin_streak: number;
   clan_rejoin_since: string | null;
   ban_type: string;
+  first_seen_at: string;
   last_match_at: string | null;
   last_synced_at: string | null;
 }
@@ -42,6 +44,8 @@ export interface ClanMembershipTransitionInput {
   prevRejoinSince: string | null;
   hasPrevSync: boolean;
   prevLastSyncedAt?: string | null;
+  firstSeenAt?: string | null;
+  clanJoinedAt?: string | null;
   observedClanId: string;
   nowIso: string;
 }
@@ -49,6 +53,7 @@ export interface ClanMembershipTransitionInput {
 export interface ClanMembershipTransitionResult {
   nextClanId: string;
   nextStatus: 'in_clan' | 'left' | 'unknown';
+  nextClanJoinedAt: string | null;
   nextRejoinStreak: number;
   nextRejoinSince: string | null;
   event: 'left_clan' | 'joined_clan' | null;
@@ -69,12 +74,29 @@ const PLAYER_REFRESH_COOLDOWN_MS = 10 * 60 * 1000; // 10 minutes
 const CLAN_REFRESH_COOLDOWN_MS = 30 * 60 * 1000; // 30 minutes
 export const CLAN_REJOIN_MIN_STREAK = 10; // Require 10 distinct consecutive in-clan observations
 export const CLAN_REJOIN_MIN_DURATION_MS = 24 * 60 * 60 * 1000; // Require >= 24h unbroken streak before confirming rejoin
+export const CLAN_JOIN_GRACE_MS = 36 * 60 * 60 * 1000; // Shield newly joined/imported members for 36h while PUBG replicas converge
+
+function isWithinWindow(
+  anchorIso: string | null | undefined,
+  nowIso: string,
+  windowMs: number
+): boolean {
+  if (!anchorIso) return false;
+  const anchorMs = Date.parse(anchorIso);
+  const nowMs = Date.parse(nowIso);
+  if (!Number.isFinite(anchorMs) || !Number.isFinite(nowMs)) return false;
+  return nowMs - anchorMs < windowMs;
+}
 
 /**
- * Evaluate per-member clan membership transitions with asymmetric debounce:
- * - in_clan -> left triggers immediately (still-in-clan members do not spuriously return empty clanId).
+ * Evaluate per-member clan membership transitions with convergence-aware asymmetric debounce:
+ * - Established in-clan members (>= 36h since join confirmation): in_clan -> left triggers immediately.
+ * - Newly joined / imported / adopted members (< 36h join-convergence grace window):
+ *   PUBG /players multi-replica caches also serve stale empty/previous clanId for 12-24h after joining,
+ *   so stale non-bound readings do not prematurely flip in_clan -> left or unknown -> left.
+ * - unknown -> in_clan promotes immediately on the first boundClanId hit and starts the 36h grace window.
  * - left -> in_clan requires an unbroken streak of >= 10 distinct rounds (spaced >= 10m apart)
- *   spanning >= 24 hours, shielding against PUBG /players stale read-replica clanId cache flapping.
+ *   spanning >= 24 hours, shielding against stale read-replica clanId flapping after kicks or leaves.
  */
 export function evaluateClanMembershipTransition(
   input: ClanMembershipTransitionInput
@@ -87,6 +109,8 @@ export function evaluateClanMembershipTransition(
     prevRejoinSince,
     hasPrevSync,
     prevLastSyncedAt,
+    firstSeenAt,
+    clanJoinedAt,
     observedClanId,
     nowIso,
   } = input;
@@ -95,6 +119,7 @@ export function evaluateClanMembershipTransition(
     return {
       nextClanId: observedClanId,
       nextStatus: observedClanId ? 'in_clan' : 'unknown',
+      nextClanJoinedAt: observedClanId ? clanJoinedAt || firstSeenAt || nowIso : null,
       nextRejoinStreak: 0,
       nextRejoinSince: null,
       event: null,
@@ -102,9 +127,41 @@ export function evaluateClanMembershipTransition(
   }
 
   if (!hasPrevSync) {
+    if (observedClanId === boundClanId) {
+      return {
+        nextClanId: boundClanId,
+        nextStatus: 'in_clan',
+        nextClanJoinedAt: clanJoinedAt || nowIso,
+        nextRejoinStreak: 0,
+        nextRejoinSince: null,
+        event: null,
+      };
+    }
+    const joinAnchor = clanJoinedAt || firstSeenAt;
+    if (prevStatus === 'in_clan' && isWithinWindow(joinAnchor, nowIso, CLAN_JOIN_GRACE_MS)) {
+      return {
+        nextClanId: boundClanId,
+        nextStatus: 'in_clan',
+        nextClanJoinedAt: joinAnchor || nowIso,
+        nextRejoinStreak: 0,
+        nextRejoinSince: null,
+        event: null,
+      };
+    }
+    if (isWithinWindow(firstSeenAt, nowIso, CLAN_JOIN_GRACE_MS)) {
+      return {
+        nextClanId: observedClanId,
+        nextStatus: 'unknown',
+        nextClanJoinedAt: null,
+        nextRejoinStreak: 0,
+        nextRejoinSince: null,
+        event: null,
+      };
+    }
     return {
       nextClanId: observedClanId,
-      nextStatus: observedClanId === boundClanId ? 'in_clan' : 'left',
+      nextStatus: 'left',
+      nextClanJoinedAt: null,
       nextRejoinStreak: 0,
       nextRejoinSince: null,
       event: null,
@@ -112,12 +169,44 @@ export function evaluateClanMembershipTransition(
   }
 
   if (observedClanId !== boundClanId) {
+    if (prevStatus === 'in_clan') {
+      const joinAnchor = clanJoinedAt || firstSeenAt;
+      if (isWithinWindow(joinAnchor, nowIso, CLAN_JOIN_GRACE_MS)) {
+        return {
+          nextClanId: boundClanId,
+          nextStatus: 'in_clan',
+          nextClanJoinedAt: joinAnchor || nowIso,
+          nextRejoinStreak: 0,
+          nextRejoinSince: null,
+          event: null,
+        };
+      }
+      return {
+        nextClanId: observedClanId,
+        nextStatus: 'left',
+        nextClanJoinedAt: null,
+        nextRejoinStreak: 0,
+        nextRejoinSince: null,
+        event: 'left_clan',
+      };
+    }
+    if (prevStatus === 'unknown' && isWithinWindow(firstSeenAt, nowIso, CLAN_JOIN_GRACE_MS)) {
+      return {
+        nextClanId: observedClanId,
+        nextStatus: 'unknown',
+        nextClanJoinedAt: null,
+        nextRejoinStreak: 0,
+        nextRejoinSince: null,
+        event: null,
+      };
+    }
     return {
       nextClanId: observedClanId,
       nextStatus: 'left',
+      nextClanJoinedAt: null,
       nextRejoinStreak: 0,
       nextRejoinSince: null,
-      event: prevStatus === 'in_clan' ? 'left_clan' : null,
+      event: null,
     };
   }
 
@@ -144,6 +233,7 @@ export function evaluateClanMembershipTransition(
       return {
         nextClanId: boundClanId,
         nextStatus: 'in_clan',
+        nextClanJoinedAt: nowIso,
         nextRejoinStreak: 0,
         nextRejoinSince: null,
         event: 'joined_clan',
@@ -153,8 +243,20 @@ export function evaluateClanMembershipTransition(
     return {
       nextClanId: prevClanId === boundClanId ? '' : prevClanId,
       nextStatus: 'left',
+      nextClanJoinedAt: null,
       nextRejoinStreak: nextStreak,
       nextRejoinSince: nextSince,
+      event: null,
+    };
+  }
+
+  if (prevStatus === 'unknown') {
+    return {
+      nextClanId: boundClanId,
+      nextStatus: 'in_clan',
+      nextClanJoinedAt: nowIso,
+      nextRejoinStreak: 0,
+      nextRejoinSince: null,
       event: null,
     };
   }
@@ -162,6 +264,7 @@ export function evaluateClanMembershipTransition(
   return {
     nextClanId: boundClanId,
     nextStatus: 'in_clan',
+    nextClanJoinedAt: clanJoinedAt || firstSeenAt || null,
     nextRejoinStreak: 0,
     nextRejoinSince: null,
     event: null,
@@ -846,8 +949,8 @@ export async function runSyncStep(
           await db
             .prepare(
               `SELECT m.managed_clan_id, m.account_id, m.current_name, m.previous_names,
-                      m.clan_id, m.clan_status, m.clan_rejoin_streak, m.clan_rejoin_since,
-                      m.ban_type, m.last_match_at, m.last_synced_at
+                      m.clan_id, m.clan_status, m.clan_joined_at, m.clan_rejoin_streak, m.clan_rejoin_since,
+                      m.ban_type, m.first_seen_at, m.last_match_at, m.last_synced_at
                FROM members m
                INNER JOIN clans c ON c.id = m.managed_clan_id
                WHERE c.shard = ? AND m.account_id IN (${placeholders})`
@@ -928,6 +1031,8 @@ export async function runSyncStep(
                   prevRejoinSince: prev.clan_rejoin_since,
                   hasPrevSync: Boolean(prev.last_synced_at),
                   prevLastSyncedAt: prev.last_synced_at,
+                  firstSeenAt: prev.first_seen_at,
+                  clanJoinedAt: prev.clan_joined_at,
                   observedClanId: p.clanId,
                   nowIso,
                 });
@@ -987,7 +1092,7 @@ export async function runSyncStep(
                   .prepare(
                     `UPDATE members
                      SET current_name = ?, previous_names = ?, clan_id = ?, clan_status = ?,
-                         clan_rejoin_streak = ?, clan_rejoin_since = ?, ban_type = ?,
+                         clan_joined_at = ?, clan_rejoin_streak = ?, clan_rejoin_since = ?, ban_type = ?,
                          last_match_id = COALESCE(?, last_match_id),
                          last_synced_at = ?, last_sync_error = NULL, updated_at = ?
                      WHERE managed_clan_id = ? AND account_id = ?`
@@ -997,6 +1102,7 @@ export async function runSyncStep(
                     JSON.stringify(nextPrevNames),
                     transition.nextClanId,
                     transition.nextStatus,
+                    transition.nextClanJoinedAt,
                     transition.nextRejoinStreak,
                     transition.nextRejoinSince,
                     p.banType,

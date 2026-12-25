@@ -86,11 +86,15 @@ async function recalculateMemberClanStatus(
          WHEN last_synced_at IS NOT NULL THEN 'left'
          ELSE 'unknown'
        END,
+           clan_joined_at = CASE
+         WHEN clan_id = ? THEN COALESCE(clan_joined_at, first_seen_at)
+         ELSE NULL
+       END,
            clan_rejoin_streak = 0,
            clan_rejoin_since = NULL
        WHERE managed_clan_id = ?`
     )
-    .bind(boundClanId, managedClanId)
+    .bind(boundClanId, boundClanId, managedClanId)
     .run();
 }
 
@@ -229,14 +233,15 @@ adminRoutes.post('/clans', async (c) => {
         await c.env.DB.prepare(
           `INSERT OR IGNORE INTO members
             (managed_clan_id, account_id, current_name, previous_names, nickname, role,
-             clan_id, clan_status, ban_type, last_match_id, first_seen_at, last_synced_at, created_at, updated_at)
-           VALUES (?, ?, ?, '[]', '', 'member', ?, 'in_clan', ?, ?, ?, ?, ?, ?)`
+             clan_id, clan_status, clan_joined_at, ban_type, last_match_id, first_seen_at, last_synced_at, created_at, updated_at)
+           VALUES (?, ?, ?, '[]', '', 'member', ?, 'in_clan', ?, ?, ?, ?, ?, ?, ?)`
         )
           .bind(
             newId,
             player.accountId,
             player.name,
             player.clanId,
+            now,
             player.banType,
             player.matchIds[0] ?? null,
             now,
@@ -1000,13 +1005,14 @@ adminRoutes.post('/members/import', async (c) => {
         const clanStatus = boundClan
           ? p.clanId === boundClan
             ? 'in_clan'
-            : 'left'
+            : 'unknown'
           : p.clanId
             ? 'in_clan'
             : 'unknown';
+        const clanJoinedAt = clanStatus === 'in_clan' ? nowIso : null;
 
         const existing = await c.env.DB.prepare(
-          `SELECT account_id, clan_id, clan_status, clan_rejoin_streak, clan_rejoin_since, last_synced_at
+          `SELECT account_id, clan_id, clan_status, clan_joined_at, clan_rejoin_streak, clan_rejoin_since, first_seen_at, last_synced_at
            FROM members
            WHERE managed_clan_id = ? AND account_id = ?`
         )
@@ -1015,8 +1021,10 @@ adminRoutes.post('/members/import', async (c) => {
             account_id: string;
             clan_id: string;
             clan_status: string;
+            clan_joined_at: string | null;
             clan_rejoin_streak: number;
             clan_rejoin_since: string | null;
+            first_seen_at: string;
             last_synced_at: string | null;
           }>();
 
@@ -1029,13 +1037,15 @@ adminRoutes.post('/members/import', async (c) => {
             prevRejoinSince: existing.clan_rejoin_since,
             hasPrevSync: Boolean(existing.last_synced_at),
             prevLastSyncedAt: existing.last_synced_at,
+            firstSeenAt: existing.first_seen_at,
+            clanJoinedAt: existing.clan_joined_at,
             observedClanId: p.clanId,
             nowIso,
           });
           await c.env.DB.prepare(
             `UPDATE members
              SET current_name = ?, nickname = CASE WHEN ? != '' THEN ? ELSE nickname END,
-                 clan_id = ?, clan_status = ?, clan_rejoin_streak = ?, clan_rejoin_since = ?,
+                 clan_id = ?, clan_status = ?, clan_joined_at = ?, clan_rejoin_streak = ?, clan_rejoin_since = ?,
                  ban_type = ?, last_synced_at = ?, updated_at = ?
              WHERE managed_clan_id = ? AND account_id = ?`
           )
@@ -1045,6 +1055,7 @@ adminRoutes.post('/members/import', async (c) => {
               item.nickname,
               transition.nextClanId,
               transition.nextStatus,
+              transition.nextClanJoinedAt,
               transition.nextRejoinStreak,
               transition.nextRejoinSince,
               p.banType,
@@ -1058,9 +1069,9 @@ adminRoutes.post('/members/import', async (c) => {
         } else {
           await c.env.DB.prepare(
             `INSERT INTO members
-              (managed_clan_id, account_id, current_name, previous_names, nickname, role, clan_id, clan_status, ban_type,
+              (managed_clan_id, account_id, current_name, previous_names, nickname, role, clan_id, clan_status, clan_joined_at, ban_type,
                last_match_id, first_seen_at, last_synced_at, created_at, updated_at)
-             VALUES (?, ?, ?, '[]', ?, 'member', ?, ?, ?, ?, ?, ?, ?, ?)`
+             VALUES (?, ?, ?, '[]', ?, 'member', ?, ?, ?, ?, ?, ?, ?, ?, ?)`
           )
             .bind(
               targetClan.id,
@@ -1069,6 +1080,7 @@ adminRoutes.post('/members/import', async (c) => {
               item.nickname,
               p.clanId,
               clanStatus,
+              clanJoinedAt,
               p.banType,
               p.matchIds[0] ?? null,
               nowIso,
@@ -1858,19 +1870,28 @@ adminRoutes.post('/discovered/:accountId/adopt', async (c) => {
   const clanStatus = boundClan
     ? row.detected_clan_id === boundClan
       ? 'in_clan'
-      : row.detected_clan_id
-        ? 'left'
-        : 'unknown'
+      : 'unknown'
     : 'unknown';
 
   const now = new Date().toISOString();
+  const clanJoinedAt = clanStatus === 'in_clan' ? now : null;
   await c.env.DB.prepare(
     `INSERT OR IGNORE INTO members
-      (managed_clan_id, account_id, current_name, previous_names, nickname, role, clan_id, clan_status, ban_type,
+      (managed_clan_id, account_id, current_name, previous_names, nickname, role, clan_id, clan_status, clan_joined_at, ban_type,
        first_seen_at, created_at, updated_at)
-     VALUES (?, ?, ?, '[]', '', 'member', ?, ?, 'Innocent', ?, ?, ?)`
+     VALUES (?, ?, ?, '[]', '', 'member', ?, ?, ?, 'Innocent', ?, ?, ?)`
   )
-    .bind(targetClan.id, row.account_id, row.last_name, row.detected_clan_id, clanStatus, now, now, now)
+    .bind(
+      targetClan.id,
+      row.account_id,
+      row.last_name,
+      row.detected_clan_id,
+      clanStatus,
+      clanJoinedAt,
+      now,
+      now,
+      now
+    )
     .run();
   await backfillLastMatchAt(c.env.DB, targetClan.id, row.account_id);
 
@@ -2065,21 +2086,21 @@ adminRoutes.post('/discovered/batch', async (c) => {
       const clanStatus = boundClan
         ? row.detected_clan_id === boundClan
           ? 'in_clan'
-          : row.detected_clan_id
-            ? 'left'
-            : 'unknown'
+          : 'unknown'
         : 'unknown';
+      const clanJoinedAt = clanStatus === 'in_clan' ? nowIso : null;
       return c.env.DB.prepare(
         `INSERT OR IGNORE INTO members
-          (managed_clan_id, account_id, current_name, previous_names, nickname, role, clan_id, clan_status, ban_type,
+          (managed_clan_id, account_id, current_name, previous_names, nickname, role, clan_id, clan_status, clan_joined_at, ban_type,
            first_seen_at, created_at, updated_at)
-         VALUES (?, ?, ?, '[]', '', 'member', ?, ?, 'Innocent', ?, ?, ?)`
+         VALUES (?, ?, ?, '[]', '', 'member', ?, ?, ?, 'Innocent', ?, ?, ?)`
       ).bind(
         targetClan.id,
         row.account_id,
         row.last_name,
         row.detected_clan_id,
         clanStatus,
+        clanJoinedAt,
         nowIso,
         nowIso,
         nowIso
